@@ -95,6 +95,7 @@ button:disabled { opacity: .4; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .chip.ok { animation: none; } }
 .chip.over { border-color: var(--red); border-style: dashed; }
 .chip svg { flex: none; }
+.boink { font: 400 56px var(--display); fill: var(--ink); stroke: var(--sheet); stroke-width: 12; paint-order: stroke; text-anchor: middle; pointer-events: none; }
 /* "pontos" é mais comprido que "ilhas": aperta um pouco para caberem 4. */
 #s-goal .chip { gap: 3px; }
 #s-goal small { font-size: 18px; }
@@ -1194,7 +1195,7 @@ const SNAKE_LEVELS = [
 const NEUTRAL = 'var(--neutral)'; // cobrinha que ainda não comeu
 const snakeFill = sn => sn.color ? FILL[sn.color] : NEUTRAL;
 const sBoard = $('s-board');
-let sLevel = -1, snakes = [], dots = {}, totals = {}, sg = null, sPieces = [], sZoom = 1;
+let sLevel = -1, snakes = [], dots = {}, totals = {}, sg = null, sPieces = [], sZoom = 1, sNote = '';
 
 const snakeAt = cell => { const k = snakes.findIndex(sn => sn.body.includes(cell)); return k < 0 ? null : k; };
 // Com 49 gomos em 49 casas, todas dentro quer dizer que todos os pontos foram comidos.
@@ -1227,7 +1228,7 @@ function buildSnakeBoard() {
     + snakes.map(() => hidden('face', eyes())).join('')
     + '<g id="s-cords"></g>'
     + each(() => hidden('stone', '<rect x="-42" y="-42" width="84" height="84" rx="30" stroke="var(--ink)" stroke-width="7"/>'))
-    + '<g id="s-marks"></g>';
+    + '<g id="s-marks"></g><g id="s-fx"></g>';
   const take = cls => [...sBoard.querySelectorAll('.' + cls)];
   const boxes = take('box'), joins = take('join'), stones = take('stone'), faces = take('face');
   sPieces = snakes.map((sn, k) => ({
@@ -1346,7 +1347,7 @@ function renderSnakes() {
       ? 'Puxe a cabeça para comer ou o rabo para manobrar. Gomo que entrou não volta.'
       : 'Pontos comidos! Agora faça todas as cobrinhas caberem no grid.';
   }
-  $('s-status').textContent = text;
+  $('s-status').textContent = !won && sNote ? sNote : text;
 
   $('s-tray').hidden = won;
   $('s-win').hidden = !won;
@@ -1366,6 +1367,7 @@ function loadSnake(i) {
   });
   snakes = lv.snakes.map(length => ({ seq: Array(length).fill(null), body: [], color: null }));
   sg = null;
+  sNote = '';
   $('ghost').innerHTML = '';
   $('s-goal').innerHTML = '';
   buildSnakeBoard();
@@ -1406,6 +1408,99 @@ function slither(cell) {
   return true;
 }
 
+/* Boink: a batida quando a cobrinha tenta ir aonde não pode. */
+const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+let audio = null;
+// O navegador só libera som depois de um toque.
+function unlockAudio() {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state !== 'running') audio.resume();
+  } catch (e) {}
+}
+window.addEventListener('pointerdown', unlockAudio, true);
+window.addEventListener('pointerup', unlockAudio, true);
+
+function boinkSound() {
+  if (!audio || audio.state !== 'running') return;
+  const t = audio.currentTime, tone = audio.createOscillator(), volume = audio.createGain();
+  tone.type = 'triangle';
+  tone.frequency.setValueAtTime(380, t);
+  tone.frequency.exponentialRampToValueAtTime(120, t + .09);
+  tone.frequency.exponentialRampToValueAtTime(230, t + .2);
+  volume.gain.setValueAtTime(.3, t);
+  volume.gain.exponentialRampToValueAtTime(.001, t + .22);
+  tone.connect(volume);
+  volume.connect(audio.destination);
+  tone.start(t);
+  tone.stop(t + .23);
+}
+
+function boinkWord(x, y) {
+  const word = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  word.setAttribute('class', 'boink');
+  word.setAttribute('x', Math.min(Math.max(x, 80), N * 100 - 80));
+  word.setAttribute('y', Math.max(y, 90));
+  word.textContent = 'boink!';
+  $('s-fx').append(word);
+  word.animate([
+    { opacity: 0, translate: '0 0' },
+    { opacity: 1, translate: '0 -30px', offset: .2 },
+    { opacity: 1, translate: '0 -40px', offset: .7 },
+    { opacity: 0, translate: '0 -55px' },
+  ], { duration: 700 }).onfinish = () => word.remove();
+}
+
+// A ponta dá com a cara no obstáculo e volta; os gomos de trás sentem um pouco.
+function jolt(k, tail, dx, dy) {
+  if (calm.matches) return;
+  const p = sPieces[k], n = snakes[k].body.length;
+  const push = s => 24 * Math.max(0, 1 - (tail ? n - 1 - s : s) * .3);
+  const shake = (el, far) => far && el.animate(
+    [0, 1, -.4, .2, 0].map(f => ({ translate: `${dx * far * f}px ${dy * far * f}px` })),
+    { duration: 320, easing: 'ease-out' });
+  for (let s = 0; s < n; s++) {
+    shake(p.boxes[s], push(s));
+    if (s < n - 1) shake(p.joins[s], (push(s) + push(s + 1)) / 2);
+  }
+  shake(p.face, push(0));
+}
+
+function whyNot(k, tail, cell) {
+  const sn = snakes[k], other = snakeAt(cell);
+  if (other === k) {
+    const neck = sn.body[tail ? sn.body.length - 2 : 1];
+    return !complete(sn) && cell === neck ? 'A cobra não encolhe: gomo que entrou não volta.' : 'O próprio corpo está no caminho.';
+  }
+  if (other !== null) return 'Tem outra cobra no caminho.';
+  if (!dots[cell]) return '';
+  if (tail) return 'O rabo não come. Puxe pela cabeça.';
+  return sn.color ? `Essa cobra só come ${NAMES[sn.color]}.` : `Já tem uma cobra comendo ${NAMES[dots[cell]]}.`;
+}
+
+// Depois que a ponta andou tudo o que podia: se o dedo ainda empurra de frente, é batida.
+function checkBump(p) {
+  const { body } = snakes[sg.k];
+  const end = body[sg.tail ? body.length - 1 : 0];
+  const dx = Math.min(Math.max(p.x, .5), N - .5) - col(end) - .5;
+  const dy = Math.min(Math.max(p.y, .5), N - .5) - row(end) - .5;
+  const flat = Math.abs(dx) >= Math.abs(dy);
+  const far = Math.max(Math.abs(dx), Math.abs(dy)), side = Math.min(Math.abs(dx), Math.abs(dy));
+  if (far < REACH) { sg.hit = null; return; }
+  if (far < .7 || side > .45) return;
+  const stepX = flat ? Math.sign(dx) : 0, stepY = flat ? 0 : Math.sign(dy);
+  const target = end + stepX + stepY * N;
+  const key = `${end}>${target}`;
+  const why = whyNot(sg.k, sg.tail, target);
+  if (sg.hit === key || !why) return;
+  sg.hit = key;
+  sNote = why;
+  $('s-status').textContent = why;
+  jolt(sg.k, sg.tail, stepX, stepY);
+  boinkWord((cx(end) + cx(target)) / 2, (cy(end) + cy(target)) / 2);
+  boinkSound();
+}
+
 function drawSnakeGhost() {
   const sn = snakes[sg.k], fill = snakeFill(sn);
   let out = '';
@@ -1431,6 +1526,7 @@ function moveSnakeGhost(x, y) {
 
 function beginSnake(event, state) {
   sg = { ...state, id: event.pointerId, start: { x: event.clientX, y: event.clientY }, moved: false };
+  sNote = '';
   try { mainEl.setPointerCapture(event.pointerId); } catch (e) {}
   event.preventDefault();
 }
@@ -1478,7 +1574,12 @@ window.addEventListener('pointermove', event => {
   sg.last = p;
   if (!sg.moved) return;
   const lead = () => { const { body } = snakes[sg.k]; return body[sg.tail ? body.length - 1 : 0]; };
-  if (walk(from, p, q => follow(q, lead, slither), q => q)) renderSnakes();
+  if (walk(from, p, q => follow(q, lead, slither), q => q)) {
+    sg.hit = null;
+    sNote = '';
+    renderSnakes();
+  }
+  checkBump(p);
 });
 
 function endSnake(event, cancelled) {
@@ -1486,14 +1587,24 @@ function endSnake(event, cancelled) {
   const was = sg;
   sg = null;
   $('ghost').innerHTML = '';
+  let refused = null;
   if (!cancelled && was.mode === 'carry') {
     const cell = cellAt(point(event, sBoard));
     if (cell !== null && snakeAt(cell) === null && canEat(snakes[was.k], cell)) {
       snakes[was.k].body = [cell];
       eat(snakes[was.k], cell);
+    } else if (cell !== null) {
+      refused = cell;
+      sNote = snakeAt(cell) !== null ? 'Já tem cobra aí.' : whyNot(was.k, false, cell);
     }
   }
   renderSnakes();
+  if (refused !== null) {
+    boinkWord(cx(refused), cy(refused));
+    boinkSound();
+    if (!calm.matches) $('s-tray').querySelector(`[data-snake="${was.k}"]`)
+      .animate([0, -9, 7, -4, 0].map(x => ({ translate: `${x}px 0` })), { duration: 320 });
+  }
 }
 window.addEventListener('pointerup', e => endSnake(e, false));
 window.addEventListener('pointercancel', e => endSnake(e, true));
