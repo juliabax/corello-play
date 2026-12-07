@@ -20,6 +20,7 @@
   --purple: #8559aa;
   --good: #23874a; /* número de ilhas certo */
   --join: #8e8783; /* faixa dos elos quando a casa ainda não tem cor */
+  --neutral: #b9b2a3; /* cobrinha que ainda não comeu */
   --display: 'Patrick Hand', 'Comic Sans MS', cursive;
   --body: 'Karla', system-ui, sans-serif;
 }
@@ -93,6 +94,10 @@ button:disabled { opacity: .4; cursor: default; }
 @keyframes pop { 50% { transform: scale(1.12); } }
 @media (prefers-reduced-motion: reduce) { .chip.ok { animation: none; } }
 .chip.over { border-color: var(--red); border-style: dashed; }
+.chip svg { flex: none; }
+/* "pontos" é mais comprido que "ilhas": aperta um pouco para caberem 4. */
+#s-goal .chip { gap: 3px; }
+#s-goal small { font-size: 18px; }
 .empty { margin: auto; font-size: 14px; text-align: center; }
 .grid {
   display: block;
@@ -107,14 +112,14 @@ button:disabled { opacity: .4; cursor: default; }
   cursor: pointer;
 }
 .grid.big { width: min(100%, 46vh); }
-#tray.compact { gap: 6px; }
-#tray.compact .chain { padding: 7px; min-height: 30px; }
+#tray.compact, #s-tray { gap: 6px; }
+#tray.compact .chain, #s-tray .chain { padding: 7px; min-height: 30px; }
 .piece { transition: transform 90ms ease-out; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .piece { transition: none; } }
 /* Caixinha da dica: altura de duas linhas, para o resto não pular quando o texto muda. */
 .status { flex: none; min-height: 56px; padding: 6px 12px; background: var(--sheet); border: 2px dashed var(--ink); border-radius: 12px; text-align: center; font-size: 15px; line-height: 1.3; display: flex; align-items: center; justify-content: center; }
 .status:empty { visibility: hidden; }
-#tray {
+#tray, #s-tray {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -128,8 +133,8 @@ button:disabled { opacity: .4; cursor: default; }
 .chain svg { max-width: 100%; height: auto; overflow: visible; }
 .chain.used { cursor: default; background: transparent; }
 #ghost { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-#win { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-#win strong { font: 400 34px/1 var(--display); }
+#win, #s-win { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+#win strong, #s-win strong { font: 400 34px/1 var(--display); }
 button.primary { background: var(--ink); color: var(--sheet); }
 #home { justify-content: center; align-items: center; gap: 14px; }
 #home > svg { width: min(60%, 220px); height: auto; margin-bottom: 18px; }
@@ -165,6 +170,7 @@ button.primary { background: var(--ink); color: var(--sheet); }
     </svg>
     <button id="go-next" class="primary"></button>
     <button id="go-select">Escolher fase</button>
+    <button id="go-snake"></button>
     <button id="go-edit">Editor</button>
   </section>
 
@@ -190,6 +196,23 @@ button.primary { background: var(--ink); color: var(--sheet); }
       <strong>Resolvido!</strong>
       <button id="next" class="primary"></button>
       <button id="win-menu">Menu</button>
+    </div>
+  </section>
+
+  <section class="screen" id="snake" hidden>
+    <header>
+      <button data-home>‹ Menu</button>
+      <h2 id="s-title"></h2>
+      <button id="s-clear">Limpar</button>
+    </header>
+    <div class="goal" id="s-goal" aria-label="Pontos para comer"></div>
+    <svg class="grid big" id="s-board" viewBox="0 0 700 700" role="img" aria-label="Grid das cobrinhas"></svg>
+    <p class="status" id="s-status" aria-live="polite"></p>
+    <div id="s-tray" aria-label="Cobrinhas"></div>
+    <div id="s-win" hidden>
+      <strong>Resolvido!</strong>
+      <button id="s-next" class="primary">Próxima fase</button>
+      <button id="s-menu">Menu</button>
     </div>
   </section>
 
@@ -561,12 +584,14 @@ function renderMenus() {
   const next = nextOpen();
   $('go-next').innerHTML = next < 0
     ? 'Tudo resolvido!<small>jogar de novo</small>'
-    : `Próxima fase<small>fase ${levelName(next)}</small>`;
+    : `Próxima fase<small>ilhas · fase ${levelName(next)}</small>`;
+  const snake = nextSnake();
+  $('go-snake').innerHTML = `Cobrinhas<small>novo modo · ${snake < 0 ? 'tudo resolvido' : `fase ${snake + 1}`}</small>`;
 
   const all = allLevels().map((lv, i) => ({ lv, i }));
   const groups = [
-    ['5×5', all.filter(({ lv, i }) => i < LEVELS.length && sizeOf(lv.board) === 5)],
-    ['7×7', all.filter(({ lv, i }) => i < LEVELS.length && sizeOf(lv.board) === 7)],
+    ['Ilhas 5×5', all.filter(({ lv, i }) => i < LEVELS.length && sizeOf(lv.board) === 5)],
+    ['Ilhas 7×7', all.filter(({ lv, i }) => i < LEVELS.length && sizeOf(lv.board) === 7)],
     ['Suas fases', all.slice(LEVELS.length)],
   ];
   $('picker').innerHTML = groups.filter(([, list]) => list.length).map(([name, list]) =>
@@ -574,7 +599,12 @@ function renderMenus() {
       const ok = isDone(lv);
       return `<button data-level="${i}" class="${ok ? 'done' : ''}"
         aria-label="Fase ${levelName(i)}${ok ? ', resolvida' : ''}">${levelName(i)}${ok ? '<small>✓</small>' : ''}</button>`;
-    }).join('')}</div>`).join('');
+    }).join('')}</div>`).join('')
+    + `<h3>Cobrinhas</h3><div class="tiles">${SNAKE_LEVELS.map((_, i) => {
+      const ok = done.has(sKey(i));
+      return `<button data-cobra="${i}" class="${ok ? 'done' : ''}"
+        aria-label="Cobrinhas ${i + 1}${ok ? ', resolvida' : ''}">${i + 1}${ok ? '<small>✓</small>' : ''}</button>`;
+    }).join('')}</div>`;
 }
 
 let trayZoom = 1;
@@ -1007,16 +1037,18 @@ editEl.addEventListener('pointercancel', endStroke);
 const draftLevel = () => ({ board: draft.board.join(''), chains: draft.chains.map(c => [...c]) });
 
 function show(screen) {
-  for (const id of ['home', 'select', 'play', 'edit']) $(id).hidden = screen !== id;
+  for (const id of ['home', 'select', 'play', 'snake', 'edit']) $(id).hidden = screen !== id;
   notice = '';
   armed = '';
   if (screen === 'edit') renderEditor();
   else if (screen === 'play') { N = sizeOf(current.board); fitTray(); }
+  else if (screen === 'snake') { N = 7; fitSnakes(); }
   else renderMenus();
 }
 
 // Voltar para a fase que ficou pela metade não apaga o que já estava no grid.
 function openLevel(i) {
+  N = sizeOf(current.board); // outra tela pode ter mudado o tamanho
   const halfway = !testing && i === level && current === allLevels()[i] && !solved();
   if (!halfway) play(i);
   show('play');
@@ -1033,8 +1065,10 @@ document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click'
 $('back').addEventListener('click', () => show(testing ? 'edit' : 'home'));
 $('win-menu').addEventListener('click', () => show('home'));
 $('picker').addEventListener('click', event => {
-  const button = event.target.closest('[data-level]');
-  if (button) openLevel(Number(button.dataset.level));
+  const button = event.target.closest('button');
+  if (!button) return;
+  if (button.dataset.cobra !== undefined) openSnake(Number(button.dataset.cobra));
+  else openLevel(Number(button.dataset.level));
 });
 $('tools').addEventListener('click', event => {
   const button = event.target.closest('[data-tool]');
@@ -1129,6 +1163,333 @@ $('next').addEventListener('click', () => {
   if (testing) show('edit');
   else openLevel(nextOpen(level + 1));
 });
+
+/* ───────────── Modo Cobrinhas ───────────── */
+
+// dots = pontos de cada casa, linha a linha; snakes = tamanhos; solution = uma saída possível.
+// Geradas por ferramentas/gerar-cobrinhas.js.
+const SNAKE_LEVELS = [
+  { dots: '........L...V...A....................V...........',
+    snakes: [9,9,8,7,6,5,3,2],
+    solution: [[34,33,26,27,20,19,18,25],[24,17],[10,11,12,13,6,5,4,3,2],[9,8,1],[0,7,14,21,22],[15,16,23,30,29,28,35],[42,43,44,45,46,47],[48,41,40,39,32,31,38,37,36]] },
+  { dots: '..LL...AV...VLA...V........L....A.......A...VV..V',
+    snakes: [10,9,8,7,6,5,4],
+    solution: [[18,25,26,19,12],[11,4,5,6,13,20,27,34],[33,32,39,40],[41,48,47,46,45,38,31,24,17],[16,9,10,3,2,1,0],[7,14,21,28,29,36],[35,42,43,44,37,30,23,22,15,8]] },
+  { dots: 'L.L.L..V..LL..V.LL.LVV.....VV.A.RRV...A..V.AAR..R',
+    snakes: [11,10,9,8,6,5],
+    solution: [[28,21,14,15,8,7],[0,1,2,3,10,9,16,23,22],[29,30,31,38,37,36,35,42,43,44],[45,46,39,32,33,40,47,48],[41,34,27,20,13],[12,19,26,25,24,17,18,11,4,5,6]] },
+];
+const NEUTRAL = 'var(--neutral)'; // cobrinha que ainda não comeu
+const snakeFill = sn => sn.color ? FILL[sn.color] : NEUTRAL;
+const sBoard = $('s-board');
+let sLevel = -1, snakes = [], dots = {}, totals = {}, sg = null, sPieces = [], sZoom = 1;
+
+const snakeAt = cell => { const k = snakes.findIndex(sn => sn.body.includes(cell)); return k < 0 ? null : k; };
+// Com 49 gomos em 49 casas, todas dentro quer dizer que todos os pontos foram comidos.
+const sWon = () => snakes.every(complete);
+const sKey = i => `cobrinhas:${SNAKE_LEVELS[i].dots}`;
+function nextSnake(from = 0) {
+  for (let n = 0; n < SNAKE_LEVELS.length; n++) {
+    const i = (from + n) % SNAKE_LEVELS.length;
+    if (!done.has(sKey(i))) return i;
+  }
+  return -1;
+}
+
+const eyes = () => [-17, 17].map(y =>
+  `<circle cx="14" cy="${y}" r="11" fill="var(--sheet)"/><circle cx="18" cy="${y}" r="5.5" fill="var(--ink)"/>`).join('');
+const pellet = (x, y, color, r) =>
+  `<circle cx="${x}" cy="${y}" r="${r}" fill="${FILL[color]}" stroke="var(--ink)" stroke-width="${r / 6}"/>`;
+
+function buildSnakeBoard() {
+  let slots = '';
+  for (let i = 0; i < N * N; i++) slots += slot(i);
+  const each = make => snakes.map(sn => sn.seq.map((_, s) => make(sn, s)).join('')).join('');
+  const hidden = (cls, inner) => `<g class="piece ${cls}" style="display:none">${inner}</g>`;
+  sBoard.innerHTML = slots + '<g id="s-dots"></g>'
+    + each((sn, s) => s ? hidden('join', join(0, 0)) : '')
+    + each((sn, s) => hidden('box', `<rect x="-42" y="-42" width="84" height="84" rx="${s ? 20 : 34}" stroke="var(--ink)" stroke-width="3"/>`))
+    + snakes.map(() => hidden('face', eyes())).join('')
+    + '<g id="s-cords"></g>'
+    + each(() => hidden('stone', '<rect x="-42" y="-42" width="84" height="84" rx="30" stroke="var(--ink)" stroke-width="7"/>'))
+    + '<g id="s-marks"></g>';
+  const take = cls => [...sBoard.querySelectorAll('.' + cls)];
+  const boxes = take('box'), joins = take('join'), stones = take('stone'), faces = take('face');
+  sPieces = snakes.map((sn, k) => ({
+    boxes: boxes.splice(0, sn.seq.length),
+    joins: joins.splice(0, sn.seq.length - 1),
+    stones: stones.splice(0, sn.seq.length),
+    face: faces[k],
+  }));
+}
+
+function renderSnakeBoard() {
+  let marks = '', cords = '';
+  const blocked = new Set([...snakes.flatMap(sn => sn.body), ...Object.keys(dots).map(Number)]);
+  $('s-dots').innerHTML = Object.entries(dots).map(([cell, c]) => pellet(cx(+cell), cy(+cell), c, 24)).join('');
+  snakes.forEach((sn, k) => {
+    const { body } = sn, p = sPieces[k], fill = snakeFill(sn);
+    p.boxes.forEach((el, s) => {
+      el.firstElementChild.style.fill = fill;
+      if (body[s] === undefined) el.style.display = 'none';
+      else put(el, cx(body[s]), cy(body[s]), 0, 1, p.stones[s].style.display === 'none' ? null : p.stones[s].spot);
+    });
+    p.joins.forEach((el, s) => {
+      const a = body[s], b = body[s + 1];
+      el.firstElementChild.style.fill = fill;
+      if (a === undefined || b === undefined) el.style.display = 'none';
+      else put(el, (cx(a) + cx(b)) / 2, (cy(a) + cy(b)) / 2, row(a) === row(b) ? 0 : 90);
+    });
+    const tail = body.length && !complete(sn) ? tailLayout(sn, blocked) : null;
+    if (tail) {
+      tail.path.forEach(cell => blocked.add(cell));
+      cords += `<polyline points="${tail.cord.map(q => `${q.x},${q.y}`).join(' ')}" fill="none" stroke="var(--ink)" stroke-width="5"/>`;
+    }
+    p.stones.forEach((el, s) => {
+      el.firstElementChild.style.fill = fill;
+      const j = s - body.length;
+      if (!tail || j < 0) { el.style.display = 'none'; return; }
+      el.spot = tail.spots[j];
+      put(el, el.spot.x, el.spot.y, 0, STONE);
+    });
+    if (!body.length) { p.face.style.display = 'none'; return; }
+    // A cara olha para longe do pescoço e gira pelo lado mais curto.
+    const [head, neck] = body;
+    const wanted = neck === undefined ? -90
+      : Math.atan2(row(head) - row(neck), col(head) - col(neck)) * 180 / Math.PI;
+    const before = p.face.angle ?? wanted;
+    p.face.angle = before + ((wanted - before) % 360 + 540) % 360 - 180;
+    put(p.face, cx(head), cy(head), p.face.angle);
+    if (body.length > 1) marks += dot(body[body.length - 1], 15);
+  });
+  $('s-cords').innerHTML = cords;
+  if (sg && sg.mode === 'carry' && sg.target !== null) {
+    const t = sg.target;
+    marks += `<rect x="${cx(t) - 46}" y="${cy(t) - 46}" width="92" height="92" rx="30" fill="${dots[t] ? FILL[dots[t]] : NEUTRAL}" fill-opacity=".65" stroke="var(--ink)" stroke-width="7"/>`;
+  }
+  $('s-marks').innerHTML = marks;
+}
+
+// Na bandeja a cobrinha fica esticada, com a cabeça à esquerda.
+function snakeSvg(sn, carried) {
+  const n = sn.seq.length, width = n * 24 - 2, fill = snakeFill(sn);
+  let out = '';
+  for (let s = n - 1; s >= 0; s--) {
+    if (s) out += `<rect x="${s * 24 - 5}" y="5" width="8" height="12" style="fill:${fill}"/>`;
+    out += `<rect x="${s * 24 + 1}" y="1" width="20" height="20" rx="${s ? 6 : 9}" style="fill:${fill}" stroke="var(--ink)" stroke-width="1.5"/>`;
+  }
+  out += `<g transform="translate(11 11) rotate(180) scale(.22)">${eyes()}</g>`;
+  return `<svg width="${width * sZoom}" height="${22 * sZoom}" viewBox="0 0 ${width} 22" opacity="${sn.body.length || carried ? .3 : 1}">${out}</svg>`;
+}
+
+function renderSnakeTray() {
+  $('s-tray').innerHTML = snakes.map((sn, k) =>
+    `<button class="chain ${sn.body.length ? 'used' : ''}" data-snake="${k}"
+      aria-label="Cobrinha de ${sn.seq.length} gomos">${snakeSvg(sn, sg && sg.mode === 'carry' && sg.k === k)}</button>`).join('');
+}
+
+function fitSnakes() {
+  const tray = $('s-tray');
+  if (!tray.clientHeight) return;
+  sZoom = .9;
+  renderSnakeTray();
+  while (tray.scrollHeight > tray.clientHeight && sZoom > .5) {
+    sZoom -= .05;
+    renderSnakeTray();
+  }
+}
+window.addEventListener('resize', () => { if (!sg) fitSnakes(); });
+
+function renderSnakes() {
+  const won = !sg && sWon();
+  if (won) {
+    done.add(sKey(sLevel));
+    try { localStorage.setItem(PROGRESS, JSON.stringify([...done])); } catch (e) {}
+  }
+  $('s-title').textContent = `Cobrinhas ${sLevel + 1}`;
+
+  const wanted = Object.keys(NAMES).filter(c => totals[c]);
+  if (!$('s-goal').children.length) {
+    $('s-goal').innerHTML = wanted.map(c =>
+      `<div class="chip"><svg width="18" height="18">${pellet(9, 9, c, 7.5)}</svg><span></span></div>`).join('');
+  }
+  wanted.forEach((c, i) => {
+    const el = $('s-goal').children[i];
+    const eaten = totals[c] - Object.values(dots).filter(d => d === c).length;
+    el.className = `chip ${eaten === totals[c] ? 'ok' : ''}`;
+    el.setAttribute('aria-label', `${NAMES[c]}: ${eaten} de ${totals[c]} pontos comidos`);
+    el.querySelector('span').innerHTML = `${eaten}/${totals[c]}<small>${totals[c] > 1 ? 'pontos' : 'ponto'}</small>`;
+  });
+
+  renderSnakeBoard();
+  renderSnakeTray();
+
+  let text = 'Arraste uma cobrinha até o grid. Ela ganha a cor do primeiro ponto que comer.';
+  if (won) text = 'Todos os pontos comidos e todas as cobrinhas no grid.';
+  else if (snakes.some(sn => sn.body.length)) {
+    text = Object.keys(dots).length
+      ? 'Puxe a cabeça para comer e o rabo para sair do caminho. Quem entrou não sai.'
+      : 'Pontos comidos! Agora faça todas as cobrinhas caberem no grid.';
+  }
+  $('s-status').textContent = text;
+
+  $('s-tray').hidden = won;
+  $('s-win').hidden = !won;
+  $('s-next').hidden = won && nextSnake(sLevel + 1) < 0;
+}
+
+function loadSnake(i) {
+  sLevel = i;
+  N = 7;
+  const lv = SNAKE_LEVELS[i];
+  dots = {};
+  totals = {};
+  [...lv.dots].forEach((c, cell) => {
+    if (c === '.') return;
+    dots[cell] = c;
+    totals[c] = (totals[c] || 0) + 1;
+  });
+  snakes = lv.snakes.map(length => ({ seq: Array(length).fill(null), body: [], color: null }));
+  sg = null;
+  $('ghost').innerHTML = '';
+  $('s-goal').innerHTML = '';
+  buildSnakeBoard();
+  renderSnakes();
+}
+
+// Voltar para a fase pela metade não apaga o que já estava no grid.
+function openSnake(i) {
+  if (i !== sLevel || sWon()) loadSnake(i);
+  show('snake');
+}
+
+function eat(sn, cell) {
+  if (!dots[cell]) return;
+  sn.color = dots[cell];
+  delete dots[cell];
+}
+
+// Anda uma casa puxando a cabeça (come) ou o rabo (não come). body vai da cabeça ao rabo.
+function slither(cell) {
+  const sn = snakes[sg.k];
+  const { body } = sn;
+  const tip = list => list[sg.tail ? list.length - 1 : 0];
+  if (cell === tip(body)) return false;
+  const before = sg.history[sg.history.length - 1];
+  if (before && cell === tip(before)) { sn.body = sg.history.pop(); return true; }
+  if (!adjacent(tip(body), cell)) return false;
+  const full = complete(sn);
+  // Voltar por cima de si mesma, ainda incompleta, devolve o gomo para a fila.
+  if (!full && cell === body[sg.tail ? body.length - 2 : 1]) {
+    if (sg.tail) body.pop(); else body.shift();
+    return true;
+  }
+  const other = snakeAt(cell);
+  const leaving = full && other === sg.k && cell === body[sg.tail ? 0 : body.length - 1];
+  if (other !== null && !leaving) return false;
+  if (dots[cell] && (sg.tail || (sn.color && sn.color !== dots[cell]))) return false;
+  sg.history.push([...body]);
+  if (sg.tail) body.push(cell); else body.unshift(cell);
+  if (body.length > sn.seq.length) { if (sg.tail) body.shift(); else body.pop(); }
+  eat(sn, cell);
+  return true;
+}
+
+function drawSnakeGhost() {
+  const sn = snakes[sg.k], fill = snakeFill(sn);
+  let out = '';
+  for (let i = sg.points.length - 1; i >= 0; i--) {
+    const q = sg.points[i];
+    out += `<rect x="${q.x - 12}" y="${q.y - 12}" width="24" height="24" rx="${i ? 8 : 11}" style="fill:${fill}" stroke="var(--ink)" stroke-width="2"/>`;
+  }
+  const [a, b] = sg.points;
+  const angle = Math.atan2(a.y - b.y, a.x - b.x) * 180 / Math.PI;
+  $('ghost').innerHTML = `${out}<g transform="translate(${a.x} ${a.y}) rotate(${angle}) scale(.26)">${eyes()}</g>`;
+}
+
+function moveSnakeGhost(x, y) {
+  const { points } = sg;
+  points[0] = { x, y };
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    const d = Math.hypot(b.x - a.x, b.y - a.y);
+    if (d > 21) points[i] = { x: a.x + (b.x - a.x) * 21 / d, y: a.y + (b.y - a.y) * 21 / d };
+  }
+  drawSnakeGhost();
+}
+
+function beginSnake(event, state) {
+  sg = { ...state, id: event.pointerId, start: { x: event.clientX, y: event.clientY }, moved: false };
+  try { mainEl.setPointerCapture(event.pointerId); } catch (e) {}
+  event.preventDefault();
+}
+
+$('s-tray').addEventListener('pointerdown', event => {
+  const button = event.target.closest('[data-snake]');
+  if (!button || sg) return;
+  const k = Number(button.dataset.snake);
+  if (snakes[k].body.length) return;
+  const box = button.querySelector('svg').getBoundingClientRect();
+  const points = snakes[k].seq.map((_, s) => ({ x: box.left + (s * 24 + 11) * sZoom, y: box.top + box.height / 2 }));
+  beginSnake(event, { mode: 'carry', k, points, target: null });
+  moveSnakeGhost(event.clientX, event.clientY);
+  renderSnakes();
+});
+
+// Pega a ponta mais próxima do dedo: cabeça ou rabo.
+sBoard.addEventListener('pointerdown', event => {
+  if (sg || sWon()) return;
+  const p = point(event, sBoard);
+  let best = GRAB, found = null;
+  snakes.forEach((sn, k) => {
+    sn.body.forEach((cell, i) => {
+      if (i && i !== sn.body.length - 1) return;
+      const d = Math.hypot(p.x - col(cell) - .5, p.y - row(cell) - .5);
+      if (d < best) { best = d; found = { k, tail: i > 0 }; }
+    });
+  });
+  if (found) beginSnake(event, { mode: 'pull', ...found, last: p, history: [] });
+});
+
+window.addEventListener('pointermove', event => {
+  if (!sg || event.pointerId !== sg.id) return;
+  if (Math.hypot(event.clientX - sg.start.x, event.clientY - sg.start.y) > 10) sg.moved = true;
+  const p = point(event, sBoard);
+  if (sg.mode === 'carry') {
+    moveSnakeGhost(event.clientX, event.clientY);
+    const cell = cellAt(p);
+    const target = cell !== null && snakeAt(cell) === null ? cell : null;
+    if (target !== sg.target) { sg.target = target; renderSnakeBoard(); }
+    return;
+  }
+  const from = sg.last;
+  sg.last = p;
+  if (!sg.moved) return;
+  const lead = () => { const { body } = snakes[sg.k]; return body[sg.tail ? body.length - 1 : 0]; };
+  if (walk(from, p, q => follow(q, lead, slither), q => q)) renderSnakes();
+});
+
+function endSnake(event, cancelled) {
+  if (!sg || event.pointerId !== sg.id) return;
+  const was = sg;
+  sg = null;
+  $('ghost').innerHTML = '';
+  if (!cancelled && was.mode === 'carry') {
+    const cell = cellAt(point(event, sBoard));
+    if (cell !== null && snakeAt(cell) === null) {
+      snakes[was.k].body = [cell];
+      eat(snakes[was.k], cell);
+    }
+  }
+  renderSnakes();
+}
+window.addEventListener('pointerup', e => endSnake(e, false));
+window.addEventListener('pointercancel', e => endSnake(e, true));
+
+$('go-snake').addEventListener('click', () => openSnake(Math.max(nextSnake(), 0)));
+$('s-clear').addEventListener('click', () => loadSnake(sLevel));
+$('s-next').addEventListener('click', () => openSnake(nextSnake(sLevel + 1)));
+$('s-menu').addEventListener('click', () => show('home'));
 
 play(0);
 show('home');
