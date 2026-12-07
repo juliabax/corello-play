@@ -1343,7 +1343,7 @@ function renderSnakes() {
   if (won) text = 'Todos os pontos comidos e todas as cobrinhas no grid.';
   else if (snakes.some(sn => sn.body.length)) {
     text = Object.keys(dots).length
-      ? 'Puxe a cabeça para comer e o rabo para sair do caminho. Quem entrou não sai.'
+      ? 'Puxe a cabeça para comer ou o rabo para manobrar. Gomo que entrou não volta.'
       : 'Pontos comidos! Agora faça todas as cobrinhas caberem no grid.';
   }
   $('s-status').textContent = text;
@@ -1391,14 +1391,10 @@ function slither(cell) {
   const tip = list => list[sg.tail ? list.length - 1 : 0];
   if (cell === tip(body)) return false;
   const before = sg.history[sg.history.length - 1];
-  if (before && cell === tip(before)) { sn.body = sg.history.pop(); return true; }
+  // Dá para desfazer o passo, mas a cobra nunca encolhe: gomo que entrou fica no grid.
+  if (before && before.length === body.length && cell === tip(before)) { sn.body = sg.history.pop(); return true; }
   if (!adjacent(tip(body), cell)) return false;
   const full = complete(sn);
-  // Voltar por cima de si mesma, ainda incompleta, devolve o gomo para a fila.
-  if (!full && cell === body[sg.tail ? body.length - 2 : 1]) {
-    if (sg.tail) body.pop(); else body.shift();
-    return true;
-  }
   const other = snakeAt(cell);
   const leaving = full && other === sg.k && cell === body[sg.tail ? 0 : body.length - 1];
   if (other !== null && !leaving) return false;
