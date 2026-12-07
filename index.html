@@ -1,0 +1,1132 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Corello</title>
+<meta name="claude:search" content="Corello é um protótipo de puzzle para celular em português. A pessoa puxa correntes coloridas num grid 5x5 ou 7x7, como uma cobrinha, até bater o número de ilhas de cada cor. Tem um editor para pintar o grid, ligar os boxes em correntes e salvar fases. Visual de caderno quadriculado, com caixas de cores lisas.">
+<link href="https://fonts.googleapis.com/css2?family=Karla:wght@400;700&family=Patrick+Hand&display=swap" rel="stylesheet">
+<style>
+/* Caderno quadriculado: objetivo no topo, grid no meio, peças ou ferramentas embaixo. */
+:root {
+  color-scheme: light;
+  --paper: #f5f1e6;
+  --rule: #ded8c6;
+  --ink: #27306a;
+  --sheet: #fffdf6;
+  --red: #d2483f;
+  --orange: #ec9230;
+  --blue: #3b8cc0;
+  --purple: #8559aa;
+  --good: #23874a; /* número de ilhas certo */
+  --join: #8e8783; /* faixa dos elos quando a casa ainda não tem cor */
+  --display: 'Patrick Hand', 'Comic Sans MS', cursive;
+  --body: 'Karla', system-ui, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(var(--rule) 1px, transparent 1px),
+    linear-gradient(90deg, var(--rule) 1px, transparent 1px);
+  background-size: 22px 22px;
+  color: var(--ink);
+  font-family: var(--body);
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+main {
+  height: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 10px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+[hidden] { display: none !important; }
+header, .row { display: flex; align-items: center; gap: 6px; flex: none; }
+h1 { font: 400 64px/1 var(--display); }
+h2 { font: 400 24px/1 var(--display); margin-right: auto; }
+header { gap: 10px; }
+.screen { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+button {
+  font: 700 14px var(--body);
+  color: var(--ink);
+  background: var(--sheet);
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  min-height: 36px;
+  min-width: 36px;
+  padding: 0 10px;
+  cursor: pointer;
+}
+button:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+button[aria-pressed="true"] { background: var(--ink); color: var(--sheet); }
+button:disabled { opacity: .4; cursor: default; }
+.goal { display: flex; gap: 6px; flex: none; min-height: 50px; }
+.chip {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: var(--sheet);
+  border: 2px solid var(--rule);
+  border-radius: 10px;
+  padding: 6px 2px;
+  font: 400 21px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+.chip small { display: block; font: 400 11px var(--body); }
+.chip.ok { background: var(--good); border-color: var(--good); color: #fff; animation: pop .35s ease-out; }
+.chip.ok::after { content: '✓'; font-size: 18px; }
+.chip.ok rect { stroke: #fff; stroke-width: 2.5; }
+@keyframes pop { 50% { transform: scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { .chip.ok { animation: none; } }
+.chip.over { border-color: var(--red); border-style: dashed; }
+.empty { margin: auto; font-size: 14px; text-align: center; }
+.grid {
+  display: block;
+  width: min(100%, 42vh);
+  aspect-ratio: 1;
+  flex: none;
+  margin: 0 auto;
+  background: var(--sheet);
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  touch-action: none;
+  cursor: pointer;
+}
+.grid.big { width: min(100%, 46vh); }
+#tray.compact { gap: 6px; }
+#tray.compact .chain { padding: 7px; min-height: 30px; }
+.piece { transition: transform 90ms ease-out; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .piece { transition: none; } }
+.status { flex: none; min-height: 36px; text-align: center; font-size: 14px; line-height: 1.3; display: flex; align-items: center; justify-content: center; }
+#tray {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: center;
+  gap: 8px;
+}
+.chain { padding: 10px 9px; border-color: var(--rule); line-height: 0; max-width: 100%; touch-action: none; cursor: grab; }
+.chain svg { max-width: 100%; height: auto; overflow: visible; }
+.chain.used { cursor: default; background: transparent; }
+#ghost { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#win { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+#win strong { font: 400 34px/1 var(--display); }
+button.primary { background: var(--ink); color: var(--sheet); }
+#home { justify-content: center; align-items: center; gap: 14px; }
+#home > svg { width: min(60%, 220px); height: auto; margin-bottom: 18px; }
+#home button { width: min(100%, 280px); min-height: 56px; border-radius: 14px; font: 400 25px/1.1 var(--display); }
+#home button small { display: block; font: 400 13px var(--body); opacity: .8; }
+#go-next { min-height: 72px !important; }
+#picker { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 3px; }
+#picker h3 { font: 400 20px var(--display); margin-top: 6px; }
+.tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.tiles button { aspect-ratio: 1; padding: 0; font: 400 26px/1 var(--display); }
+.tiles button small { display: block; font-size: 15px; }
+.tiles button.done { background: var(--good); border-color: var(--good); color: #fff; }
+.row.center { justify-content: center; gap: 8px; }
+.swatch { width: 44px; height: 44px; padding: 0; line-height: 0; display: grid; place-items: center; border-color: var(--rule); }
+.swatch[aria-pressed="true"] { background: var(--sheet); border-color: var(--ink); box-shadow: 0 0 0 2px var(--ink); }
+#link { height: 44px; min-width: 76px; margin-left: 8px; }
+#mine { flex: 1; min-height: 0; overflow-y: auto; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+#mine li { display: flex; align-items: center; gap: 8px; background: var(--sheet); border: 2px solid var(--rule); border-radius: 10px; padding: 6px 8px; }
+#mine li span { margin-right: auto; font: 400 19px var(--display); }
+#mine li.empty { display: block; border: 0; background: none; }
+</style>
+</head>
+<body>
+<main>
+  <section class="screen" id="home">
+    <h1>Corello</h1>
+    <svg viewBox="0 0 400 200" aria-hidden="true">
+      <g fill="var(--red)"><rect x="8" y="108" width="84" height="84" rx="13"/><rect x="108" y="108" width="84" height="84" rx="13"/><rect x="88" y="116" width="24" height="68" rx="9"/><rect x="116" y="88" width="68" height="24" rx="9"/></g>
+      <g fill="var(--orange)"><rect x="108" y="8" width="84" height="84" rx="13"/><rect x="188" y="16" width="24" height="68" rx="9"/></g>
+      <g fill="var(--blue)"><rect x="208" y="8" width="84" height="84" rx="13"/><rect x="288" y="16" width="24" height="68" rx="9"/></g>
+      <rect x="308" y="8" width="84" height="84" rx="13" fill="var(--purple)"/>
+      <g fill="#fff"><circle cx="50" cy="150" r="20"/><circle cx="350" cy="50" r="20"/></g>
+    </svg>
+    <button id="go-next" class="primary"></button>
+    <button id="go-select">Escolher fase</button>
+    <button id="go-edit">Editor</button>
+  </section>
+
+  <section class="screen" id="select" hidden>
+    <header>
+      <button data-home>‹ Menu</button>
+      <h2>Escolher fase</h2>
+    </header>
+    <div id="picker"></div>
+  </section>
+
+  <section class="screen" id="play" hidden>
+    <header>
+      <button id="back"></button>
+      <h2 id="title"></h2>
+      <button id="clear">Limpar</button>
+    </header>
+    <div class="goal" id="goal" aria-label="Objetivo"></div>
+    <svg class="grid" id="board" viewBox="0 0 500 500" role="img" aria-label="Grid 5 por 5"></svg>
+    <p class="status" id="status" aria-live="polite"></p>
+    <div id="tray" aria-label="Correntes"></div>
+    <div id="win" hidden>
+      <strong>Resolvido!</strong>
+      <button id="next" class="primary"></button>
+      <button id="win-menu">Menu</button>
+    </div>
+  </section>
+
+  <section class="screen" id="edit" hidden>
+    <header>
+      <button data-home>‹ Menu</button>
+      <h2>Editor</h2>
+    </header>
+    <div class="goal" id="edit-goal" aria-label="Objetivo calculado"></div>
+    <svg class="grid" id="edit-board" viewBox="0 0 500 500" role="img" aria-label="Grid do editor"></svg>
+    <p class="status" id="edit-status" aria-live="polite"></p>
+    <div class="row center" id="tools" aria-label="Ferramentas"></div>
+    <div class="row center" id="edit-actions">
+      <button data-size="5" aria-pressed="true" aria-label="Grid 5 por 5">5×5</button>
+      <button data-size="7" aria-pressed="false" aria-label="Grid 7 por 7">7×7</button>
+      <button id="new">Nova</button>
+      <button id="test">Testar</button>
+      <button id="save">Salvar</button>
+    </div>
+    <ul id="mine" aria-label="Minhas fases"></ul>
+  </section>
+</main>
+<svg id="ghost" aria-hidden="true"></svg>
+
+<script>
+let N = 5; // lado do grid na tela que está aberta
+const sizeOf = board => Math.round(Math.sqrt(board.length));
+const NAMES = { V: 'vermelho', L: 'laranja', A: 'azul', R: 'roxo' };
+const FILL = { V: 'var(--red)', L: 'var(--orange)', A: 'var(--blue)', R: 'var(--purple)' };
+const MAX_CHAIN = 12; // maior corrente que cabe esticada na tela
+
+// board = cores da solução (linha a linha); chains = caminho de cada corrente no grid.
+const LEVELS = [
+  { board: 'LVVVALVVVALLVVALLAAALLAAA',
+    chains: [[4,9,14,19,24,23,22], [3,2,1,0,5,6,7,12,13,8], [18,17,16,11,10,15,20,21]] },
+  { board: 'LLLLLLVVLLLAVLLAAVLLAAAVV',
+    chains: [[24,19,14,13,12,17,18,23,22,21,16], [20,15,10,11,6,7], [5,0,1,2,3,8,9,4]] },
+  { board: 'LLVVALLVVALLAALLAAALLAVVL',
+    chains: [[24,19,14,9,4,3,8,13,18,23], [20,21,22,17,12,11,6,7], [16,15,10,5,0,1,2]] },
+  // 7x7
+  { board: 'ALLLLLVALLLLLVAALLLLVAAAALLVAAAALLVAAAVVVVAAAVVVV',
+    chains: [[48,41,40,47,46,45,44,37,30,29], [36,43,42,35,28,21,22,23,16,15], [14,7,0,1,8,9,2,3,4,11,10],
+             [17,18,19,12,5,6,13,20,27], [26,25,24,31,38,39,32,33,34]] },
+  { board: 'AAAAVVVAAVAVVVVVVLLVVVVVLLVVVVVRRRVVVVRRAVVVVVAAA',
+    chains: [[22,29,30,23,16,9,10], [11,12,13,6,5,4,3], [2,1,0,7,8,15,14,21],
+             [28,35,42,43,36,37,44,45,46,47,48], [41,34,27,20,19,26,25,18,17,24], [31,38,39,32,33,40]] },
+  { board: 'VVLRRRRVVLLRRALLLRRRALLVVRAALLVVVVARAAALLLRRRAALL',
+    chains: [[10,9,8,7,0,1,2,3], [4,5,6,13,20,27,34,33,32], [31,30,23,22,29,36,37,38,39,40],
+             [41,48,47,46,45,44,43], [42,35,28,21,14,15,16,17], [24,25,18,11,12,19,26]] },
+  { board: 'LLLLLAALLVVVAALLVVVAALLRVLAARRRLLAAAALLLAAAALLLLA',
+    chains: [[10,11,18,17,24,25],[26,19,12,5,6,13,20,27,34,33,32],[31,38,39,40,41,48],[47,46,45,44,37,36,43,42,35],[28,29,30,23,22,21,14,15],[16,9,8,7,0,1,2,3,4]] },
+  { board: 'RRRRAAARRRRAAAVVAAAAAVVRRALLVVRRLLVVVRRLVVVVVRVVV',
+    chains: [[34,27,26,33,32,39],[40,41,48,47,46,45],[44,43,42,35,36,37,38,31,30,23],[22,29,28,21,14,15,16],[9,8,7,0,1,2,3,10,17],[24,25,18,11,4,5,12,19,20,13,6]] },
+  { board: 'RLLLAAARRLLAAVRRRAAAVRRRAAAVRAAAAVVAAALLRRLLLLRRR',
+    chains: [[40,41,48,47,46,39],[32,31,38,45,44,43,42],[35,36,37,30,29,28,21,14,7,0],[1,2,3,10,9,8,15,22,23],[16,17,24,25,18,11,4,5,12,19,26],[33,34,27,20,13,6]] },
+];
+
+const $ = id => document.getElementById(id);
+const boardEl = $('board');
+const editEl = $('edit-board');
+const mainEl = document.querySelector('main');
+// Cada corrente: seq = cores da ponta A à ponta B; lead = ponta que puxa;
+// body = casas ocupadas, a partir da ponta que puxa (o que não coube ainda está fora).
+let level = 0, testing = false, current = LEVELS[0], chains = [], goal = {}, gesture = null, pieces = [];
+
+const row = i => Math.floor(i / N);
+const col = i => i % N;
+const cx = i => col(i) * 100 + 50;
+const cy = i => row(i) * 100 + 50;
+const adjacent = (a, b, n = N) => Math.abs(Math.floor(a / n) - Math.floor(b / n)) + Math.abs(a % n - b % n) === 1;
+const order = ch => ch.lead === 'a' ? ch.seq : [...ch.seq].reverse();
+const cellOf = (ch, s) => ch.body[ch.lead === 'a' ? s : ch.seq.length - 1 - s];
+const complete = ch => ch.body.length === ch.seq.length;
+const sameCounts = (a, b) => Object.keys(NAMES).every(c => (a[c] || 0) === (b[c] || 0));
+const solved = () => chains.every(complete) && sameCounts(islands(grid()), goal);
+const allLevels = () => [...LEVELS, ...saved];
+const levelName = i => i < LEVELS.length ? `${i + 1}` : `★${i - LEVELS.length + 1}`;
+
+function grid() {
+  const g = Array(N * N).fill(null);
+  chains.forEach(ch => { const colors = order(ch); ch.body.forEach((cell, i) => g[cell] = colors[i]); });
+  return g;
+}
+
+function owner(cell) {
+  for (let k = 0; k < chains.length; k++) {
+    const i = chains[k].body.indexOf(cell);
+    if (i >= 0) return { k, i };
+  }
+  return null;
+}
+
+// Ilha = grupo de boxes da mesma cor encostados pelos lados, com ou sem elo.
+function islands(g) {
+  const count = {}, seen = new Set();
+  g.forEach((color, start) => {
+    if (!color || seen.has(start)) return;
+    count[color] = (count[color] || 0) + 1;
+    const stack = [start];
+    seen.add(start);
+    while (stack.length) {
+      const a = stack.pop();
+      g.forEach((c, b) => {
+        if (c === color && !seen.has(b) && adjacent(a, b)) { seen.add(b); stack.push(b); }
+      });
+    }
+  });
+  return count;
+}
+
+function elo(x1, y1, x2, y2, r) {
+  return `<g stroke="var(--ink)" stroke-width="${r * .8}" fill="var(--sheet)">
+    <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>
+    <circle cx="${x1}" cy="${y1}" r="${r}"/><circle cx="${x2}" cy="${y2}" r="${r}"/></g>`;
+}
+
+// Faixa entre dois boxes ligados, centrada em (x, y).
+const join = (x, y, upright = false, fill = 'var(--join)') => {
+  const w = upright ? 68 : 24, h = upright ? 24 : 68;
+  return `<rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" rx="9" style="fill:${fill}"/>`;
+};
+const swatch = (color, size) =>
+  `<svg width="${size}" height="${size}"><rect x="1" y="1" width="${size - 2}" height="${size - 2}" rx="5" fill="${FILL[color]}" stroke="var(--ink)" stroke-width="1.5"/></svg>`;
+const slot = i =>
+  `<rect x="${cx(i) - 42}" y="${cy(i) - 42}" width="84" height="84" rx="13" fill="none" stroke="var(--rule)" stroke-width="3" stroke-dasharray="9 7"/>`;
+const dot = (cell, r = 20) => `<circle cx="${cx(cell)}" cy="${cy(cell)}" r="${r}" fill="var(--sheet)"/>`;
+
+function point(event, el) {
+  const box = el.getBoundingClientRect();
+  const size = el.clientWidth / N;
+  return {
+    x: (event.clientX - box.left - el.clientLeft) / size,
+    y: (event.clientY - box.top - el.clientTop) / size,
+  };
+}
+const cellAt = p => (p.x >= 0 && p.y >= 0 && p.x < N && p.y < N) ? Math.floor(p.y) * N + Math.floor(p.x) : null;
+
+// Ao arrastar, só o miolo da casa conta, para o dedo não pegar quinas sem querer.
+function coreCellAt(p) {
+  const cell = cellAt(p);
+  if (cell === null) return null;
+  return Math.abs(p.x % 1 - .5) < .38 && Math.abs(p.y % 1 - .5) < .38 ? cell : null;
+}
+
+// Percorre o trajeto inteiro para um arraste rápido não pular casas.
+function walk(from, to, visit, hit) {
+  const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) * 8));
+  let changed = false;
+  for (let i = 1; i <= steps; i++) {
+    const cell = hit({ x: from.x + (to.x - from.x) * i / steps, y: from.y + (to.y - from.y) * i / steps });
+    if (cell !== null && visit(cell)) changed = true;
+  }
+  return changed;
+}
+
+// Folgas do arraste, medidas em casas.
+const REACH = .55; // quanto o dedo precisa se afastar do centro para a ponta andar
+const GRAB = .95;  // distância em que um toque ainda pega a ponta
+
+// A ponta persegue o dedo, mesmo torto ou na diagonal: anda primeiro no eixo em que
+// o dedo está mais longe e, se estiver bloqueado, tenta o outro.
+function follow(p, headOf, step) {
+  const x = Math.min(Math.max(p.x, .5), N - .5);
+  const y = Math.min(Math.max(p.y, .5), N - .5);
+  let changed = false;
+  for (let i = 0; i < 2 * N; i++) {
+    const head = headOf();
+    const dx = x - col(head) - .5, dy = y - row(head) - .5;
+    const moves = [
+      { far: Math.abs(dx), cell: head + Math.sign(dx) },
+      { far: Math.abs(dy), cell: head + Math.sign(dy) * N },
+    ].filter(m => m.far > REACH).sort((a, b) => b.far - a.far);
+    if (!moves.some(m => step(m.cell))) break;
+    changed = true;
+  }
+  return changed;
+}
+
+/* ───────────── Jogo ───────────── */
+
+// Os boxes e elos do grid são criados uma vez e só mudam de lugar, para deslizarem ao puxar.
+function setGrid(el) {
+  el.setAttribute('viewBox', `0 0 ${N * 100} ${N * 100}`);
+  el.setAttribute('aria-label', `Grid ${N} por ${N}`);
+  el.classList.toggle('big', N > 5);
+}
+
+function buildBoard() {
+  setGrid(boardEl);
+  $('tray').classList.toggle('compact', N > 5);
+  let slots = '';
+  for (let i = 0; i < N * N; i++) slots += slot(i);
+  const boxes = chains.map(ch => ch.seq.map(color =>
+    `<g class="piece box" style="display:none"><rect x="-42" y="-42" width="84" height="84" rx="13" fill="${FILL[color]}" stroke="var(--ink)" stroke-width="3"/></g>`
+  ).join('')).join('');
+  const links = chains.map(ch => ch.seq.slice(1).map(() =>
+    `<g class="piece link" style="display:none">${elo(-16, 0, 16, 0, 8)}</g>`
+  ).join('')).join('');
+  const joins = chains.map(ch => ch.seq.slice(1).map(() =>
+    `<g class="piece join" style="display:none">${join(0, 0)}</g>`
+  ).join('')).join('');
+  // Pedrinhas: os boxes que ainda não entraram, penduradas por um fio.
+  const stones = chains.map(ch => ch.seq.map(color =>
+    `<g class="piece stone" style="display:none"><rect x="-42" y="-42" width="84" height="84" rx="16" fill="${FILL[color]}" stroke="var(--ink)" stroke-width="7"/></g>`
+  ).join('')).join('');
+  boardEl.innerHTML = `${slots}${joins}${boxes}${links}<g id="cords"></g>${stones}<g id="marks"></g>`;
+  const boxEls = [...boardEl.querySelectorAll('.box')];
+  const linkEls = [...boardEl.querySelectorAll('.link')];
+  const joinEls = [...boardEl.querySelectorAll('.join')];
+  const stoneEls = [...boardEl.querySelectorAll('.stone')];
+  pieces = chains.map(ch => ({
+    boxes: boxEls.splice(0, ch.seq.length),
+    links: linkEls.splice(0, ch.seq.length - 1),
+    joins: joinEls.splice(0, ch.seq.length - 1),
+    stones: stoneEls.splice(0, ch.seq.length),
+  }));
+}
+
+const STONE = .4;
+const place = (x, y, angle, scale) => `translate(${x}px, ${y}px) rotate(${angle}deg) scale(${scale})`;
+
+// `from` faz o box nascer do tamanho de uma pedrinha e crescer até a casa.
+function put(el, x, y, angle, scale = 1, from = null) {
+  if (from && el.style.display === 'none') {
+    el.style.display = '';
+    el.style.transform = place(from.x, from.y, 0, STONE);
+    el.getBoundingClientRect();
+  }
+  el.style.display = '';
+  el.style.transform = place(x, y, angle, scale);
+}
+
+// Casas por onde as pedrinhas passam: de preferência vazias, descendo a partir da entrada.
+function tailCells(entry, length, blocked) {
+  const wanted = Math.max(1, Math.ceil((length - 30) / 100)) + 1;
+  const side = col(entry) < N / 2 ? 1 : -1;
+  let best = [entry];
+  (function grow(path) {
+    if (path.length > best.length) best = path;
+    if (path.length === wanted) return true;
+    const last = path[path.length - 1];
+    return [[0, 1], [side, 0], [-side, 0], [0, -1]].some(([dx, dy]) => {
+      const x = col(last) + dx, y = row(last) + dy, next = y * N + x;
+      if (x < 0 || x >= N || y < 0 || y >= N || path.includes(next) || blocked.has(next)) return false;
+      return grow([...path, next]);
+    });
+  })([entry]);
+  return best;
+}
+
+// Posição a uma distância d da entrada, andando pelo caminho de casas.
+function along(path, d) {
+  const i = Math.min(Math.floor(d / 100), path.length - 2);
+  const a = path[i], b = path[i + 1], t = d / 100 - i;
+  return { x: cx(a) + (cx(b) - cx(a)) * t, y: cy(a) + (cy(b) - cy(a)) * t };
+}
+
+function tailLayout(ch, blocked) {
+  const count = ch.seq.length - ch.body.length;
+  const entry = ch.body[ch.body.length - 1];
+  const start = 62;
+  const length = start + (count - 1) * 36;
+  let path = tailCells(entry, length, blocked);
+  // Sem espaço livre suficiente, as pedrinhas passam por cima dos boxes.
+  if ((path.length - 1) * 100 + 30 < start + (count - 1) * 24) path = tailCells(entry, length, new Set());
+  const gap = count > 1 ? Math.min(36, ((path.length - 1) * 100 + 30 - start) / (count - 1)) : 0;
+  const end = start + (count - 1) * gap;
+  const bends = path.map((_, i) => i * 100).filter(d => d > 40 && d < end);
+  return {
+    path,
+    spots: Array.from({ length: count }, (_, j) => along(path, start + j * gap)),
+    cord: [40, ...bends, end].map(d => along(path, d)),
+  };
+}
+
+function renderBoard() {
+  let marks = '', cords = '';
+  const blocked = new Set(chains.flatMap(ch => ch.body));
+  chains.forEach((ch, k) => {
+    const n = ch.seq.length;
+    pieces[k].boxes.forEach((el, s) => {
+      const cell = cellOf(ch, s);
+      const stone = pieces[k].stones[s];
+      if (cell === undefined) el.style.display = 'none';
+      else put(el, cx(cell), cy(cell), 0, 1, stone.style.display === 'none' ? null : stone.spot);
+    });
+    const tail = ch.body.length && !complete(ch) ? tailLayout(ch, blocked) : null;
+    if (tail) {
+      tail.path.forEach(cell => blocked.add(cell));
+      cords += `<polyline points="${tail.cord.map(p => `${p.x},${p.y}`).join(' ')}" fill="none" stroke="var(--ink)" stroke-width="5"/>`;
+    }
+    pieces[k].stones.forEach((el, s) => {
+      // j = lugar na fila de entrada (0 é o próximo a entrar).
+      const j = (ch.lead === 'a' ? s : n - 1 - s) - ch.body.length;
+      if (!tail || j < 0) { el.style.display = 'none'; return; }
+      el.spot = tail.spots[j];
+      put(el, el.spot.x, el.spot.y, 0, STONE);
+    });
+    pieces[k].links.forEach((el, s) => {
+      const a = cellOf(ch, s), b = cellOf(ch, s + 1);
+      const pair = [el, pieces[k].joins[s]];
+      // Cor fixa: a do box do lado A, seja qual for a ponta que puxa.
+      pair[1].firstElementChild.style.fill = FILL[ch.seq[s]];
+      if (a === undefined || b === undefined) pair.forEach(e => e.style.display = 'none');
+      else pair.forEach(e => put(e, (cx(a) + cx(b)) / 2, (cy(a) + cy(b)) / 2, row(a) === row(b) ? 0 : 90));
+    });
+    if (!ch.body.length) return;
+    const head = ch.body[0];
+    marks += complete(ch) ? dot(head) + dot(ch.body[n - 1]) : dot(head, 23);
+  });
+  $('cords').innerHTML = cords;
+  if (gesture && gesture.mode === 'carry' && gesture.target !== null) {
+    const t = gesture.target;
+    marks += `<rect x="${cx(t) - 46}" y="${cy(t) - 46}" width="92" height="92" rx="15" fill="${FILL[order({ ...chains[gesture.k], lead: gesture.lead })[0]]}" fill-opacity=".65" stroke="var(--ink)" stroke-width="7"/>`;
+  }
+  $('marks').innerHTML = marks;
+}
+
+// Na bandeja a corrente fica sempre esticada, com a ponta A à esquerda.
+function chainSvg(ch, carried) {
+  const n = ch.seq.length;
+  const width = n * 28 - 6;
+  const free = !ch.body.length && !carried;
+  let out = '';
+  for (let s = 1; s < n; s++) {
+    const used = carried || (cellOf(ch, s) !== undefined && cellOf(ch, s - 1) !== undefined);
+    out += `<rect x="${s * 28 - 9}" y="3" width="12" height="16" style="fill:${FILL[ch.seq[s - 1]]}" opacity="${used ? .3 : 1}"/>`;
+  }
+  ch.seq.forEach((color, s) => {
+    const used = carried || cellOf(ch, s) !== undefined;
+    out += `<rect x="${s * 28 + 1}" y="1" width="20" height="20" rx="4" fill="${FILL[color]}" opacity="${used ? .25 : 1}" stroke="var(--ink)" stroke-width="1.5"/>`;
+    if (s) out += `<g opacity="${used ? .35 : 1}">${elo(s * 28 - 8, 11, s * 28 + 2, 11, 2.2)}</g>`;
+  });
+  if (free) {
+    for (const x of [11, width - 11]) out += `<circle cx="${x}" cy="11" r="6.5" fill="var(--sheet)"/>`;
+  }
+  return `<svg width="${width * trayZoom}" height="${22 * trayZoom}" viewBox="0 0 ${width} 22">${out}</svg>`;
+}
+
+function chip(color, text, label, state) {
+  return `<div class="chip ${state}" aria-label="${label}">${swatch(color, 24)}<span>${text}</span></div>`;
+}
+
+// Fases já resolvidas, guardadas no aparelho. A chave é o desenho da fase,
+// então uma fase editada volta a contar como nova.
+const PROGRESS = 'corello-resolvidas';
+let done = new Set();
+try { done = new Set(JSON.parse(localStorage.getItem(PROGRESS)) || []); } catch (e) {}
+const keyOf = lv => `${lv.board}|${lv.chains.map(c => c.join(',')).join(';')}`;
+const isDone = lv => done.has(keyOf(lv));
+
+function markDone(lv) {
+  if (isDone(lv)) return;
+  done.add(keyOf(lv));
+  try { localStorage.setItem(PROGRESS, JSON.stringify([...done])); } catch (e) {}
+}
+
+// Primeira fase não resolvida a partir de `from`, dando a volta; -1 se não sobrou nenhuma.
+function nextOpen(from = 0) {
+  const all = allLevels();
+  for (let n = 0; n < all.length; n++) {
+    const i = (from + n) % all.length;
+    if (!isDone(all[i])) return i;
+  }
+  return -1;
+}
+
+function renderMenus() {
+  const next = nextOpen();
+  $('go-next').innerHTML = next < 0
+    ? 'Tudo resolvido!<small>jogar de novo</small>'
+    : `Próxima fase<small>fase ${levelName(next)}</small>`;
+
+  const all = allLevels().map((lv, i) => ({ lv, i }));
+  const groups = [
+    ['5×5', all.filter(({ lv, i }) => i < LEVELS.length && sizeOf(lv.board) === 5)],
+    ['7×7', all.filter(({ lv, i }) => i < LEVELS.length && sizeOf(lv.board) === 7)],
+    ['Suas fases', all.slice(LEVELS.length)],
+  ];
+  $('picker').innerHTML = groups.filter(([, list]) => list.length).map(([name, list]) =>
+    `<h3>${name}</h3><div class="tiles">${list.map(({ lv, i }) => {
+      const ok = isDone(lv);
+      return `<button data-level="${i}" class="${ok ? 'done' : ''}"
+        aria-label="Fase ${levelName(i)}${ok ? ', resolvida' : ''}">${levelName(i)}${ok ? '<small>✓</small>' : ''}</button>`;
+    }).join('')}</div>`).join('');
+}
+
+let trayZoom = 1;
+
+function renderTray() {
+  $('tray').innerHTML = chains.map((ch, k) => {
+    const carried = gesture && gesture.mode === 'carry' && gesture.k === k;
+    return `<button class="chain ${ch.body.length ? 'used' : ''}" data-chain="${k}"
+      aria-label="Corrente ${k + 1}: ${ch.seq.map(c => NAMES[c]).join(', ')}">${chainSvg(ch, carried)}</button>`;
+  }).join('');
+}
+
+// Encolhe as correntes até todas aparecerem sem precisar rolar a bandeja.
+function fitTray() {
+  const tray = $('tray');
+  if (!tray.clientHeight) return;
+  trayZoom = N > 5 ? .75 : 1;
+  renderTray();
+  while (tray.scrollHeight > tray.clientHeight && trayZoom > .5) {
+    trayZoom -= .05;
+    renderTray();
+  }
+}
+window.addEventListener('resize', () => { if (!gesture) fitTray(); });
+
+function render() {
+  const now = islands(grid());
+  const won = !gesture && solved();
+  if (won && !testing) markDone(current);
+  $('back').textContent = testing ? '‹ Editor' : '‹ Menu';
+  $('title').textContent = testing ? 'Testando' : `Fase ${levelName(level)}`;
+
+  const wanted = Object.keys(NAMES).filter(c => goal[c]);
+  if (!$('goal').children.length) $('goal').innerHTML = wanted.map(c => chip(c, '', '', '')).join('');
+  wanted.forEach((c, i) => {
+    const el = $('goal').children[i];
+    const have = now[c] || 0;
+    const unit = goal[c] > 1 ? 'ilhas' : 'ilha';
+    el.className = `chip ${have === goal[c] ? 'ok' : have > goal[c] ? 'over' : ''}`;
+    el.setAttribute('aria-label', `${NAMES[c]}: ${have} de ${goal[c]} ${unit}`);
+    el.querySelector('span').innerHTML = `${have}/${goal[c]}<small>${unit}</small>`;
+  });
+
+  renderBoard();
+
+  renderTray();
+
+  let text = 'Pegue uma corrente por uma das pontas e arraste até o grid.';
+  if (won) text = 'Todas as correntes no grid e as ilhas certas.';
+  else if (chains.every(complete)) text = 'Grid cheio, mas as ilhas não batem. Toque numa corrente para tirar.';
+  else if (chains.some(ch => ch.body.length && !complete(ch))) text = 'Puxe a ponta redonda. As pedrinhas entram na ordem em que estão.';
+  else if (chains.some(complete)) text = 'Puxe uma ponta para mover. Toque na corrente para tirar.';
+  $('status').textContent = text;
+
+  $('tray').hidden = won;
+  $('win').hidden = !won;
+  $('next').textContent = testing ? 'Voltar ao editor' : 'Próxima fase';
+  $('next').hidden = !testing && won && nextOpen(level + 1) < 0;
+  $('win-menu').hidden = testing;
+}
+
+function load(data) {
+  current = data;
+  N = sizeOf(data.board);
+  goal = islands([...data.board]);
+  chains = data.chains.map(path => ({ seq: path.map(i => data.board[i]), body: [], lead: 'a' }));
+  gesture = null;
+  $('ghost').innerHTML = '';
+  $('goal').innerHTML = '';
+  buildBoard();
+  render();
+  fitTray();
+}
+
+function play(i) {
+  level = i;
+  testing = false;
+  load(allLevels()[i]);
+}
+
+// Move a ponta puxada uma casa; o resto da corrente vem atrás.
+function pull(cell) {
+  const ch = chains[gesture.k];
+  const n = ch.seq.length;
+  const head = ch.body[0];
+  if (cell === head) return false;
+  const before = gesture.history[gesture.history.length - 1];
+  if (before && cell === before[0]) { ch.body = gesture.history.pop(); return true; }
+  if (!adjacent(head, cell)) return false;
+  if (!complete(ch) && cell === ch.body[1]) { ch.body.shift(); return true; }
+  const hit = owner(cell);
+  const ownTail = hit && hit.k === gesture.k && complete(ch) && hit.i === n - 1;
+  if (hit && !ownTail) return false;
+  gesture.history.push([...ch.body]);
+  ch.body.unshift(cell);
+  if (ch.body.length > n) ch.body.pop();
+  return true;
+}
+
+// Enquanto vem da bandeja, a corrente balança atrás do dedo.
+function drawGhost() {
+  const { points, k, lead } = gesture;
+  const colors = order({ ...chains[k], lead });
+  let out = '';
+  for (let i = points.length - 1; i >= 0; i--) {
+    const p = points[i];
+    if (i) {
+      const q = points[i - 1];
+      out += `<line x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}" stroke="${FILL[colors[lead === 'a' ? i - 1 : i]]}" stroke-width="16"/>
+        <line x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}" stroke="var(--ink)" stroke-width="3"/>`;
+    }
+    out += `<rect x="${p.x - 12}" y="${p.y - 12}" width="24" height="24" rx="5" fill="${FILL[colors[i]]}" stroke="var(--ink)" stroke-width="2"/>`;
+  }
+  $('ghost').innerHTML = out;
+}
+
+function moveGhost(x, y) {
+  const points = gesture.points;
+  points[0] = { x, y };
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    const d = Math.hypot(b.x - a.x, b.y - a.y);
+    if (d > 29) points[i] = { x: a.x + (b.x - a.x) * 29 / d, y: a.y + (b.y - a.y) * 29 / d };
+  }
+  drawGhost();
+}
+
+function begin(event, state) {
+  gesture = { ...state, id: event.pointerId, start: { x: event.clientX, y: event.clientY }, tap: true };
+  try { mainEl.setPointerCapture(event.pointerId); } catch (e) {}
+  event.preventDefault();
+}
+
+$('tray').addEventListener('pointerdown', event => {
+  const button = event.target.closest('[data-chain]');
+  if (!button || gesture) return;
+  const k = Number(button.dataset.chain);
+  const ch = chains[k];
+  if (ch.body.length) return;
+  const strip = button.querySelector('svg');
+  const box = strip.getBoundingClientRect();
+  const scale = box.width / strip.viewBox.baseVal.width;
+  // Pega a ponta do lado em que o dedo tocou.
+  const lead = event.clientX < box.left + box.width / 2 ? 'a' : 'b';
+  const points = ch.seq.map((_, s) => ({ x: box.left + (s * 28 + 11) * scale, y: box.top + box.height / 2 }));
+  if (lead === 'b') points.reverse();
+  begin(event, { mode: 'carry', k, lead, points, target: null });
+  moveGhost(event.clientX, event.clientY);
+  render();
+});
+
+boardEl.addEventListener('pointerdown', event => {
+  if (gesture || solved()) return;
+  const p = point(event, boardEl);
+  const cell = cellAt(p);
+  let hit = cell === null ? null : owner(cell);
+  let near = false;
+  if (!hit) {
+    // O dedo caiu ao lado de uma ponta: pega a mais próxima.
+    let best = GRAB;
+    chains.forEach((c, k) => {
+      if (!c.body.length) return;
+      (complete(c) ? [0, c.seq.length - 1] : [0]).forEach(i => {
+        const d = Math.hypot(p.x - col(c.body[i]) - .5, p.y - row(c.body[i]) - .5);
+        if (d < best) { best = d; hit = { k, i }; near = true; }
+      });
+    });
+  }
+  if (!hit) return;
+  const ch = chains[hit.k];
+  let canPull = hit.i === 0;
+  if (!canPull && complete(ch) && hit.i === ch.seq.length - 1) {
+    // Pegou pela outra ponta: ela passa a puxar.
+    ch.body.reverse();
+    ch.lead = ch.lead === 'a' ? 'b' : 'a';
+    canPull = true;
+  }
+  const keepOnTap = near || (hit.i === 0 && !complete(ch) && ch.body.length > 1);
+  begin(event, { mode: 'pull', k: hit.k, canPull, keepOnTap, last: p, history: [] });
+});
+
+window.addEventListener('pointermove', event => {
+  if (!gesture || event.pointerId !== gesture.id) return;
+  if (Math.hypot(event.clientX - gesture.start.x, event.clientY - gesture.start.y) > 10) gesture.tap = false;
+  const p = point(event, boardEl);
+  if (gesture.mode === 'carry') {
+    moveGhost(event.clientX, event.clientY);
+    const cell = cellAt(p);
+    const target = cell !== null && !owner(cell) ? cell : null;
+    if (target !== gesture.target) { gesture.target = target; renderBoard(); }
+    return;
+  }
+  const from = gesture.last;
+  gesture.last = p;
+  if (!gesture.canPull || gesture.tap) return;
+  const head = () => chains[gesture.k].body[0];
+  if (walk(from, p, q => follow(q, head, pull), q => q)) render();
+});
+
+function endGesture(event, cancelled) {
+  if (!gesture || event.pointerId !== gesture.id) return;
+  const done = gesture;
+  gesture = null;
+  $('ghost').innerHTML = '';
+  const ch = chains[done.k];
+  if (!cancelled && done.mode === 'carry') {
+    const cell = cellAt(point(event, boardEl));
+    if (cell !== null && !owner(cell)) { ch.lead = done.lead; ch.body = [cell]; }
+  } else if (!cancelled) {
+    const overTray = event.clientY > $('tray').getBoundingClientRect().top;
+    if (overTray || (done.tap && !done.keepOnTap)) ch.body = [];
+  }
+  render();
+}
+window.addEventListener('pointerup', e => endGesture(e, false));
+window.addEventListener('pointercancel', e => endGesture(e, true));
+
+/* ───────────── Fases salvas ───────────── */
+
+let saved = [], store = null, storeNote = 'Carregando suas fases…';
+
+// Dados guardados podem vir quebrados: só entra o que forma uma fase de verdade.
+function parseLevel([id, data]) {
+  if (!data || typeof data.board !== 'string' || !/^([VLAR]{25}|[VLAR]{49})$/.test(data.board) || !Array.isArray(data.chains)) return null;
+  const size = sizeOf(data.board), total = data.board.length;
+  const paths = data.chains.map(text => String(text).split(',').map(Number));
+  const cells = paths.flat();
+  const ok = cells.length === total && new Set(cells).size === total
+    && cells.every(c => Number.isInteger(c) && c >= 0 && c < total)
+    && paths.every(p => p.length >= 2 && p.length <= MAX_CHAIN && p.every((c, i) => !i || adjacent(p[i - 1], c, size)));
+  return ok ? { id, board: data.board, chains: paths, criada: Number(data.criada) || 0 } : null;
+}
+
+function setSaved(entries) {
+  saved = entries.map(parseLevel).filter(Boolean).sort((a, b) => a.criada - b.criada);
+  storeNote = '';
+  if (level >= allLevels().length) level = 0;
+  renderMenus();
+  renderEditor();
+}
+
+function localStore() {
+  const KEY = 'corello-fases';
+  let docs = {};
+  try { docs = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+  const commit = async () => {
+    localStorage.setItem(KEY, JSON.stringify(docs));
+    setSaved(Object.entries(docs));
+  };
+  setSaved(Object.entries(docs));
+  return {
+    save: (id, data) => { docs[id] = data; return commit(); },
+    remove: id => { delete docs[id]; return commit(); },
+  };
+}
+
+function dbStore(db) {
+  const folder = db.collection('fases');
+  const timer = setTimeout(() => { storeNote = 'Ainda não consegui acessar suas fases.'; renderEditor(); }, 10000);
+  folder.onSnapshot(
+    snap => { clearTimeout(timer); setSaved(snap.docs.map(d => [d.id, d.data()])); },
+    () => { clearTimeout(timer); storeNote = 'Não consegui carregar suas fases. Recarregue a página.'; renderEditor(); },
+  );
+  return { save: (id, data) => folder.doc(id).set(data), remove: id => folder.doc(id).delete() };
+}
+
+async function connect() {
+  let db = null;
+  try { db = window.claude ? await window.claude.use('db') : null; } catch (e) {}
+  store = db ? dbStore(db) : localStore();
+  renderEditor();
+}
+
+/* ───────────── Editor ───────────── */
+
+const DRAFT = 'corello-rascunho';
+let draft = emptyDraft(), tool = 'V', stroke = null, notice = '', armed = '';
+
+function emptyDraft(size = 5) { return { board: Array(size * size).fill(null), chains: [], id: null, dirty: false }; }
+try {
+  const old = JSON.parse(localStorage.getItem(DRAFT));
+  if (old && [25, 49].includes(old.board.length) && Array.isArray(old.chains)) draft = old;
+} catch (e) {}
+
+function keepDraft() { try { localStorage.setItem(DRAFT, JSON.stringify(draft)); } catch (e) {} }
+function touched() { draft.dirty = true; notice = ''; armed = ''; keepDraft(); }
+
+const chainAt = cell => draft.chains.findIndex(c => c.includes(cell));
+const unpainted = () => draft.board.filter(c => !c).length;
+const unlinked = () => draft.board.length - draft.chains.reduce((sum, c) => sum + (c.length > 1 ? c.length : 0), 0);
+const ready = () => !unpainted() && !unlinked();
+
+function renderEditor() {
+  if ($('edit').hidden) return;
+  N = sizeOf(draft.board);
+  setGrid(editEl);
+  document.querySelectorAll('[data-size]').forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.size) === N));
+  const counts = islands(draft.board);
+  const used = Object.keys(NAMES).filter(c => counts[c]);
+  $('edit-goal').innerHTML = used.length
+    ? used.map(c => {
+        const unit = counts[c] > 1 ? 'ilhas' : 'ilha';
+        return chip(c, `${counts[c]}<small>${unit}</small>`, `${NAMES[c]}: ${counts[c]} ${unit}`, '');
+      }).join('')
+    : '<p class="empty">O objetivo aparece conforme você pinta.</p>';
+
+  let out = '';
+  draft.chains.forEach(path => path.slice(1).forEach((b, i) => {
+    const a = path[i];
+    const sideA = stroke && stroke.flipped && stroke.path === path ? b : a;
+    out += join((cx(a) + cx(b)) / 2, (cy(a) + cy(b)) / 2, col(a) === col(b), FILL[draft.board[sideA]]);
+  }));
+  draft.board.forEach((color, i) => {
+    out += color
+      ? `<rect x="${cx(i) - 42}" y="${cy(i) - 42}" width="84" height="84" rx="13" fill="${FILL[color]}" stroke="var(--ink)" stroke-width="3"/>`
+      : slot(i);
+  });
+  draft.chains.forEach(path => {
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i];
+      const dx = col(b) - col(a), dy = row(b) - row(a);
+      out += elo(cx(a) + dx * 34, cy(a) + dy * 34, cx(a) + dx * 66, cy(a) + dy * 66, 8);
+    }
+    out += dot(path[0]) + (path.length > 1 ? dot(path[path.length - 1]) : '');
+  });
+  editEl.innerHTML = out;
+
+  let text = 'Fase pronta. Teste ou salve.';
+  if (unpainted() === draft.board.length && !draft.chains.length) text = 'Escolha uma cor e arraste no grid para pintar.';
+  else if (unpainted()) text = `Falta pintar ${unpainted()} ${unpainted() > 1 ? 'casas' : 'casa'}.`;
+  else if (unlinked()) text = tool === 'link'
+    ? `Arraste para ligar os boxes. ${unlinked() > 1 ? `Faltam ${unlinked()}` : 'Falta 1'}. Toque numa corrente para desfazer.`
+    : 'Tudo pintado. Agora toque em Link para criar as correntes.';
+  $('edit-status').textContent = notice || text;
+
+  $('tools').innerHTML = Object.keys(NAMES).map(c =>
+    `<button class="swatch" data-tool="${c}" aria-pressed="${tool === c}" aria-label="Pintar de ${NAMES[c]}">${swatch(c, 30)}</button>`
+  ).join('') + `<button id="link" data-tool="link" aria-pressed="${tool === 'link'}">Link</button>`;
+
+  $('test').disabled = !ready();
+  $('save').disabled = !ready() || !store;
+  $('save').textContent = draft.id ? 'Atualizar' : 'Salvar';
+
+  $('mine').innerHTML = saved.length
+    ? saved.map((lv, i) => `<li>
+        <svg width="34" height="34" viewBox="0 0 ${sizeOf(lv.board)} ${sizeOf(lv.board)}" aria-hidden="true">${[...lv.board].map((c, j) =>
+          `<rect x="${j % sizeOf(lv.board)}" y="${Math.floor(j / sizeOf(lv.board))}" width="1" height="1" style="fill:${FILL[c]}"/>`).join('')}</svg>
+        <span>★${i + 1} · ${sizeOf(lv.board)}×${sizeOf(lv.board)}</span>
+        <button data-play="${i}">Jogar</button>
+        <button data-open="${i}">Editar</button>
+        <button data-remove="${i}">${armed === 'remove' + lv.id ? 'Apagar mesmo?' : 'Apagar'}</button></li>`).join('')
+    : `<li class="empty">${storeNote || 'As fases que você salvar aparecem aqui.'}</li>`;
+}
+
+function paint(cell) {
+  if (draft.board[cell] === tool) return false;
+  draft.board[cell] = tool;
+  touched();
+  return true;
+}
+
+// Estica a corrente que está sendo traçada; voltar o dedo desfaz.
+function trace(cell) {
+  const path = stroke.path;
+  if (cell === path[path.length - 1]) return false;
+  if (cell === path[path.length - 2]) { path.pop(); touched(); return true; }
+  if (!adjacent(path[path.length - 1], cell) || chainAt(cell) >= 0) return false;
+  if (path.length === MAX_CHAIN) { notice = `Cada corrente pode ter até ${MAX_CHAIN} boxes.`; return true; }
+  path.push(cell);
+  touched();
+  return true;
+}
+
+editEl.addEventListener('pointerdown', event => {
+  if (stroke) return;
+  const p = point(event, editEl);
+  const cell = cellAt(p);
+  if (cell === null) return;
+  event.preventDefault();
+  stroke = { id: event.pointerId, last: p, start: { x: event.clientX, y: event.clientY }, tap: true, hit: null, path: null };
+  try { editEl.setPointerCapture(event.pointerId); } catch (e) {}
+  if (tool !== 'link') {
+    paint(cell);
+  } else {
+    const k = chainAt(cell);
+    if (k < 0) {
+      stroke.path = [cell];
+      draft.chains.push(stroke.path);
+    } else {
+      const path = draft.chains[k];
+      stroke.hit = path;
+      // Só dá para esticar a partir de uma ponta.
+      if (path[0] === cell) { path.reverse(); stroke.flipped = true; }
+      if (path[path.length - 1] === cell) stroke.path = path;
+    }
+  }
+  renderEditor();
+});
+
+editEl.addEventListener('pointermove', event => {
+  if (!stroke || event.pointerId !== stroke.id) return;
+  if (Math.hypot(event.clientX - stroke.start.x, event.clientY - stroke.start.y) > 10) stroke.tap = false;
+  const p = point(event, editEl);
+  const from = stroke.last;
+  stroke.last = p;
+  let changed = false;
+  if (tool !== 'link') changed = walk(from, p, paint, coreCellAt);
+  else if (stroke.path && !stroke.tap) {
+    const head = () => stroke.path[stroke.path.length - 1];
+    changed = walk(from, p, q => follow(q, head, trace), q => q);
+  }
+  if (changed) renderEditor();
+});
+
+function endStroke(event) {
+  if (!stroke || event.pointerId !== stroke.id) return;
+  if (stroke.hit && stroke.tap && event.type === 'pointerup') {
+    draft.chains.splice(draft.chains.indexOf(stroke.hit), 1);
+    touched();
+  }
+  if (stroke.flipped) stroke.path.reverse(); // devolve a corrente à ordem original
+  draft.chains = draft.chains.filter(c => c.length > 1);
+  stroke = null;
+  keepDraft();
+  renderEditor();
+}
+editEl.addEventListener('pointerup', endStroke);
+editEl.addEventListener('pointercancel', endStroke);
+
+const draftLevel = () => ({ board: draft.board.join(''), chains: draft.chains.map(c => [...c]) });
+
+function show(screen) {
+  for (const id of ['home', 'select', 'play', 'edit']) $(id).hidden = screen !== id;
+  notice = '';
+  armed = '';
+  if (screen === 'edit') renderEditor();
+  else if (screen === 'play') { N = sizeOf(current.board); fitTray(); }
+  else renderMenus();
+}
+
+// Voltar para a fase que ficou pela metade não apaga o que já estava no grid.
+function openLevel(i) {
+  const halfway = !testing && i === level && current === allLevels()[i] && !solved();
+  if (!halfway) play(i);
+  show('play');
+}
+
+$('go-next').addEventListener('click', () => {
+  const next = nextOpen();
+  if (next < 0) show('select');
+  else openLevel(next);
+});
+$('go-select').addEventListener('click', () => show('select'));
+$('go-edit').addEventListener('click', () => show('edit'));
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => show('home')));
+$('back').addEventListener('click', () => show(testing ? 'edit' : 'home'));
+$('win-menu').addEventListener('click', () => show('home'));
+$('picker').addEventListener('click', event => {
+  const button = event.target.closest('[data-level]');
+  if (button) openLevel(Number(button.dataset.level));
+});
+$('tools').addEventListener('click', event => {
+  const button = event.target.closest('[data-tool]');
+  if (!button) return;
+  tool = button.dataset.tool;
+  notice = '';
+  renderEditor();
+});
+$('test').addEventListener('click', () => {
+  testing = true;
+  load(draftLevel());
+  show('play');
+});
+// Começar do zero apaga o desenho, então pede um segundo toque se houver algo não salvo.
+function startNew(size, key, warning) {
+  const painted = draft.board.some(Boolean) || draft.chains.length;
+  if (painted && draft.dirty && armed !== key) {
+    armed = key;
+    notice = warning;
+  } else {
+    draft = emptyDraft(size);
+    armed = '';
+    notice = '';
+    keepDraft();
+  }
+  renderEditor();
+}
+$('new').addEventListener('click', () =>
+  startNew(sizeOf(draft.board), 'new', 'Toque em Nova de novo para apagar o desenho.'));
+$('edit-actions').addEventListener('click', event => {
+  const size = Number(event.target.dataset.size);
+  if (size && size !== sizeOf(draft.board)) {
+    startNew(size, 'size', `Trocar de tamanho apaga o desenho. Toque em ${size}×${size} de novo.`);
+  }
+});
+$('save').addEventListener('click', async () => {
+  if (!ready() || !store) return;
+  const id = draft.id || 'f' + Date.now().toString(36);
+  const old = saved.find(lv => lv.id === id);
+  const data = {
+    board: draft.board.join(''),
+    chains: draft.chains.map(c => c.join(',')),
+    criada: old ? old.criada : Date.now(),
+  };
+  $('save').disabled = true;
+  try {
+    await store.save(id, data);
+    draft.id = id;
+    draft.dirty = false;
+    keepDraft();
+    notice = 'Fase salva.';
+  } catch (e) {
+    notice = 'Não consegui salvar. Tente de novo em instantes.';
+  }
+  renderEditor();
+});
+$('mine').addEventListener('click', async event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const { play: toPlay, open, remove } = button.dataset;
+  if (toPlay !== undefined) {
+    play(LEVELS.length + Number(toPlay));
+    show('play');
+  } else if (open !== undefined) {
+    const lv = saved[open];
+    if (draft.dirty && draft.id !== lv.id && armed !== 'open' + lv.id) {
+      armed = 'open' + lv.id;
+      notice = 'O desenho atual não foi salvo. Toque em Editar de novo para trocar.';
+    } else {
+      draft = { board: [...lv.board], chains: lv.chains.map(c => [...c]), id: lv.id, dirty: false };
+      armed = '';
+      notice = '';
+      keepDraft();
+    }
+    renderEditor();
+  } else if (remove !== undefined) {
+    const lv = saved[remove];
+    if (armed !== 'remove' + lv.id) { armed = 'remove' + lv.id; renderEditor(); return; }
+    armed = '';
+    try {
+      await store.remove(lv.id);
+      if (draft.id === lv.id) { draft.id = null; draft.dirty = true; keepDraft(); }
+    } catch (e) {
+      notice = 'Não consegui apagar. Tente de novo em instantes.';
+    }
+    renderEditor();
+  }
+});
+
+$('clear').addEventListener('click', () => load(current));
+$('next').addEventListener('click', () => {
+  if (testing) show('edit');
+  else openLevel(nextOpen(level + 1));
+});
+
+play(0);
+show('home');
+connect();
+</script>
+</body>
+</html>
