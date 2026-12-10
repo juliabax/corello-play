@@ -449,7 +449,8 @@ function buildBoard() {
   let slots = '';
   for (let i = 0; i < N * N; i++) {
     slots += tangram
-      ? `<rect x="${cx(i) - 42}" y="${cy(i) - 42}" width="84" height="84" rx="13" fill="${FILL[current.board[i]]}" fill-opacity=".3"/>`
+      // Maior que o box: a borda que sobra em volta mostra se a cor bate.
+      ? `<rect x="${cx(i) - 49}" y="${cy(i) - 49}" width="98" height="98" rx="18" fill="${FILL[current.board[i]]}" fill-opacity=".4"/>`
       : slot(i);
   }
   const boxes = chains.map(ch => ch.seq.map(color =>
