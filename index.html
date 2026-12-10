@@ -315,6 +315,30 @@ const editEl = $('edit-board');
 const mainEl = document.querySelector('main');
 // Cada corrente: seq = cores da ponta A à ponta B; lead = ponta que puxa;
 // body = casas ocupadas, a partir da ponta que puxa (o que não coube ainda está fora).
+// Desenhos que só aparecem no Tangram, depois das fases das Ilhas (ferramentas/gerar-tangram.js).
+const TANGRAM_LEVELS = [
+  { nome: 'Coração', board: 'AVAVAVVVVVVVVVVAVVVAAAVAA',
+    chains: [[2,1,0,5,10,15,20,21], [16,11,6,7,8,3,4,9], [14,19,18,13,12,17,22,23,24]] },
+  { nome: 'Casa', board: 'AAVAAAVVVAVVVVVLLRLLLLRLL',
+    chains: [[24,19,14,13,8,9,4,3], [2,7,12,17,16,11,6,1,0], [5,10,15,20,21,22,23,18]] },
+  { nome: 'Flor', board: 'AAVAAAVLVAAAVAAAARAARRRRR',
+    chains: [[8,3,4,9,14,19], [24,23,18,13,12,7], [6,11,16,17,22,21], [20,15,10,5,0,1,2]] },
+  { nome: 'Sol', board: 'AALAAALVLALVVVLALVLAAALAA',
+    chains: [[6,5,0,1,2,7], [12,13,8,3,4,9], [14,19,24,23,18,17], [16,11,10,15,20,21,22]] },
+  { nome: 'Barco', board: 'AAAVAAAAAAVVAAAAAVVVAAAARAAALLLLLLLALLLLLAAAAAAAA',
+    chains: [[16,23,30,37,38,31,24,17,18], [19,12,5,6,13,20,27,34,33,26,25], [32,39,40,41,48,47,46,45,44], [43,42,35,36,29,22,15,8,9,10], [11,4,3,2,1,0,7,14,21,28]] },
+  { nome: 'Cogumelo', board: 'AAVVVAAAVVLVVAVLVVVLVVVVVVVVAALLLAAAALLLAARRRRRRR',
+    chains: [[18,11,10,9,2,3,4,5,6,13], [12,19,20,27,34,41,48,47,40], [33,26,25,32,39,46,45,38,31], [24,17,16,15,8,1,0,7,14,21,22], [23,30,29,28,35,42,43,44,37,36]] },
+  { nome: 'Árvore', board: 'AARRRAAARRRRRARRRRRRRARRRRRAAAALAAAAAALAAAVVVVVVV',
+    chains: [[16,23,22,15,14,21,28,35,42], [43,44,37,36,29,30,31,24], [17,18,11,10,9,8,7,0], [1,2,3,4,5,6,13,12,19], [26,25,32,33,40,39,38,45], [46,47,48,41,34,27,20]] },
+  { nome: 'Carinha', board: 'ALLLLLALLLLLLLLRLLLRLLLLLLLLLVLLLVLLLVVVLLALLLLLA',
+    chains: [[42,35,28,21,14,15,22,29], [36,43,44,45,46,39,32,25], [18,19,12,11,10,17,24,31,38], [37,30,23,16,9,8,7,0], [1,2,3,4,5,6,13], [20,27,26,33,34,41,48,47,40]] },
+  { nome: 'Gato', board: 'LAAAAALLLAAALLLLLLLLLLRLLLRLLLLVLLLALLLLLAAALLLAA',
+    chains: [[32,39,38,45,46,47,48,41,40], [33,34,27,20,13,6,5,4], [11,12,19,26,25,18,17,24,31], [30,29,36,37,44,43,42], [35,28,21,22,23,16,9,10], [3,2,1,0,7,8,15,14]] },
+  { nome: 'Arco-íris', board: 'AAVVVAAAVLLLVAVLRRRLVVLRARLVVLRARLVVLRARLVVLRARLV',
+    chains: [[38,37,36,35,42,43,44,45], [46,47,48,41,34,27,20,13], [6,5,4,11,12,19,18,17], [16,9,10,3,2,1,0,7], [8,15,14,21,22,23,24,25,26], [33,40,39,32,31,30,29,28]] },
+];
+
 let level = 0, testing = false, current = LEVELS[0], chains = [], goal = {}, gesture = null, pieces = [];
 
 const row = i => Math.floor(i / N);
@@ -331,8 +355,11 @@ let tangram = false;
 const rightCells = () => grid().filter((c, i) => c === current.board[i]).length;
 const solved = () => chains.every(complete)
   && (tangram ? rightCells() === N * N : sameCounts(islands(grid()), goal));
-const allLevels = () => [...LEVELS, ...saved];
-const levelName = i => i < LEVELS.length ? `${i + 1}` : `★${i - LEVELS.length + 1}`;
+const allLevels = (t = tangram) => [...LEVELS, ...(t ? TANGRAM_LEVELS : []), ...saved];
+const levelName = (i, t = tangram) => {
+  const base = LEVELS.length + (t ? TANGRAM_LEVELS.length : 0);
+  return i < base ? `${i + 1}` : `★${i - base + 1}`;
+};
 
 function grid() {
   const g = Array(N * N).fill(null);
@@ -626,7 +653,7 @@ function markDone(lv) {
 
 // Primeira fase não resolvida a partir de `from`, dando a volta; -1 se não sobrou nenhuma.
 function nextOpen(from = 0, t = tangram) {
-  const all = allLevels();
+  const all = allLevels(t);
   for (let n = 0; n < all.length; n++) {
     const i = (from + n) % all.length;
     if (!isDone(all[i], t)) return i;
@@ -636,18 +663,18 @@ function nextOpen(from = 0, t = tangram) {
 
 function renderMenus() {
   const ilhas = nextOpen(0, false), tang = nextOpen(0, true), snake = nextSnake();
-  const where = i => i < 0 ? 'tudo resolvido' : `fase ${levelName(i)}`;
-  $('go-ilhas').innerHTML = `Ilhas<small>${where(ilhas)}</small>`;
-  $('go-tangram').innerHTML = `Tangram<small>${where(tang)}</small>`;
+  const where = (i, t) => i < 0 ? 'tudo resolvido' : `fase ${levelName(i, t)}`;
+  $('go-ilhas').innerHTML = `Ilhas<small>${where(ilhas, false)}</small>`;
+  $('go-tangram').innerHTML = `Tangram<small>${where(tang, true)}</small>`;
   $('go-snake').innerHTML = `Cobrinhas<small>${snake < 0 ? 'tudo resolvido' : `fase ${snake + 1}`}</small>`;
   // Próxima fase continua o último modo com fases que foi jogado.
   const next = lastMode === 'cobrinhas' ? snake : lastMode === 'tangram' ? tang : ilhas;
-  const label = lastMode === 'cobrinhas' ? `fase ${snake + 1}` : where(next);
+  const label = lastMode === 'cobrinhas' ? `fase ${snake + 1}` : where(next, lastMode === 'tangram');
   $('go-next').innerHTML = next < 0
     ? `Tudo resolvido!<small>${lastMode} · escolher fase</small>`
     : `Próxima fase<small>${lastMode} · ${label}</small>`;
 
-  const all = allLevels().map((lv, i) => ({ lv, i }));
+  const all = allLevels(false).map((lv, i) => ({ lv, i }));
   const groups = [
     ['Ilhas 5×5', all.filter(({ lv, i }) => i < LEVELS.length && sizeOf(lv.board) === 5)],
     ['Ilhas 7×7', all.filter(({ lv, i }) => i < LEVELS.length && sizeOf(lv.board) === 7)],
@@ -657,12 +684,12 @@ function renderMenus() {
     `<h3>${name}</h3><div class="tiles">${list.map(({ lv, i }) => {
       const ok = isDone(lv);
       return `<button data-level="${i}" class="${ok ? 'done' : ''}"
-        aria-label="Fase ${levelName(i)}${ok ? ', resolvida' : ''}">${levelName(i)}${ok ? '<small>✓</small>' : ''}</button>`;
+        aria-label="Fase ${levelName(i, false)}${ok ? ', resolvida' : ''}">${levelName(i, false)}${ok ? '<small>✓</small>' : ''}</button>`;
     }).join('')}</div>`).join('')
-    + `<h3>Tangram</h3><div class="tiles">${allLevels().map((lv, i) => {
+    + `<h3>Tangram</h3><div class="tiles">${allLevels(true).map((lv, i) => {
       const ok = isDone(lv, true);
       return `<button data-tangram="${i}" class="${ok ? 'done' : ''}"
-        aria-label="Tangram ${levelName(i)}${ok ? ', resolvida' : ''}">${levelName(i)}${ok ? '<small>✓</small>' : ''}</button>`;
+        aria-label="Tangram ${levelName(i, true)}${ok ? ', resolvida' : ''}">${levelName(i, true)}${ok ? '<small>✓</small>' : ''}</button>`;
     }).join('')}</div>`
     + `<h3>Cobrinhas</h3><div class="tiles">${SNAKE_LEVELS.map((_, i) => {
       const ok = done.has(sKey(i));
