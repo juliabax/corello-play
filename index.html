@@ -137,11 +137,29 @@ button:disabled { opacity: .4; cursor: default; }
 #win, #s-win { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 #win strong, #s-win strong { font: 400 34px/1 var(--display); }
 button.primary { background: var(--ink); color: var(--sheet); }
-#home { justify-content: center; align-items: center; gap: 14px; }
-#home > svg { width: min(60%, 220px); height: auto; margin-bottom: 18px; }
-#home button { width: min(100%, 280px); min-height: 56px; border-radius: 14px; font: 400 25px/1.1 var(--display); }
-#home button small { display: block; font: 400 13px var(--body); opacity: .8; }
-#go-next { min-height: 72px !important; }
+#home { justify-content: center; align-items: center; gap: 10px; }
+#home > svg { width: min(52%, 190px); height: auto; margin-bottom: 10px; }
+#home button { width: min(100%, 280px); min-height: 46px; border-radius: 12px; font: 400 21px/1.1 var(--display); }
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: min(100%, 280px); }
+#home .modes button { width: auto; min-width: 0; min-height: 52px; }
+#home button small { display: block; font: 400 12px var(--body); opacity: .8; }
+#go-next { min-height: 58px !important; }
+/* Tangram: casa que não bate com o desenho pisca quando o grid enche. */
+.wrong { animation: wrong .5s ease-in-out 4 alternate; }
+@keyframes wrong { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .wrong { animation: none; } }
+#t-score { font: 400 20px var(--display); }
+.t-top { flex: none; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 6px 12px; background: var(--sheet); border: 2px dashed var(--ink); border-radius: 12px; font: 400 20px var(--display); }
+#t-next { line-height: 0; }
+#t-clock { font-weight: 400; min-width: 2em; text-align: right; font-variant-numeric: tabular-nums; }
+#t-area { flex: 1; min-height: 0; display: flex; justify-content: center; align-items: center; }
+#t-well { position: relative; }
+#t-board { display: block; background: var(--sheet); border: 2px solid var(--ink); border-radius: 12px; touch-action: none; cursor: pointer; }
+#t-over { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+#t-over > div { display: flex; flex-direction: column; gap: 10px; margin: 12px; padding: 16px; background: var(--sheet); border: 2px solid var(--ink); border-radius: 14px; text-align: center; font-size: 15px; line-height: 1.35; }
+#t-over strong { font: 400 30px/1 var(--display); }
+.going { animation: vanish .22s linear 2; }
+@keyframes vanish { 50% { opacity: .1; } }
 #picker { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 3px; }
 #picker h3 { font: 400 20px var(--display); margin-top: 6px; }
 .tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
@@ -171,7 +189,12 @@ button.primary { background: var(--ink); color: var(--sheet); }
     </svg>
     <button id="go-next" class="primary"></button>
     <button id="go-select">Escolher fase</button>
-    <button id="go-snake"></button>
+    <div class="modes">
+      <button id="go-ilhas"></button>
+      <button id="go-tangram"></button>
+      <button id="go-snake"></button>
+      <button id="go-tetrello">Tetrello<small>sem fim</small></button>
+    </div>
     <button id="go-edit">Editor</button>
   </section>
 
@@ -214,6 +237,21 @@ button.primary { background: var(--ink); color: var(--sheet); }
       <strong>Resolvido!</strong>
       <button id="s-next" class="primary">Próxima fase</button>
       <button id="s-menu">Menu</button>
+    </div>
+  </section>
+
+  <section class="screen" id="tetrello" hidden>
+    <header>
+      <button data-home>‹ Menu</button>
+      <h2>Tetrello</h2>
+      <span id="t-score"></span>
+    </header>
+    <div class="t-top"><span>Próxima</span><span id="t-next"></span><strong id="t-clock"></strong></div>
+    <div id="t-area">
+      <div id="t-well">
+        <svg id="t-board" role="img"></svg>
+        <div id="t-over"></div>
+      </div>
     </div>
   </section>
 
@@ -288,7 +326,11 @@ const order = ch => ch.lead === 'a' ? ch.seq : [...ch.seq].reverse();
 const cellOf = (ch, s) => ch.body[ch.lead === 'a' ? s : ch.seq.length - 1 - s];
 const complete = ch => ch.body.length === ch.seq.length;
 const sameCounts = (a, b) => Object.keys(NAMES).every(c => (a[c] || 0) === (b[c] || 0));
-const solved = () => chains.every(complete) && sameCounts(islands(grid()), goal);
+// Tangram usa as mesmas fases e correntes, mas o objetivo é copiar o desenho.
+let tangram = false;
+const rightCells = () => grid().filter((c, i) => c === current.board[i]).length;
+const solved = () => chains.every(complete)
+  && (tangram ? rightCells() === N * N : sameCounts(islands(grid()), goal));
 const allLevels = () => [...LEVELS, ...saved];
 const levelName = i => i < LEVELS.length ? `${i + 1}` : `★${i - LEVELS.length + 1}`;
 
@@ -405,7 +447,11 @@ function buildBoard() {
   setGrid(boardEl);
   $('tray').classList.toggle('compact', N > 5);
   let slots = '';
-  for (let i = 0; i < N * N; i++) slots += slot(i);
+  for (let i = 0; i < N * N; i++) {
+    slots += tangram
+      ? `<rect x="${cx(i) - 42}" y="${cy(i) - 42}" width="84" height="84" rx="13" fill="${FILL[current.board[i]]}" fill-opacity=".3"/>`
+      : slot(i);
+  }
   const boxes = chains.map(ch => ch.seq.map(color =>
     `<g class="piece box" style="display:none"><rect x="-42" y="-42" width="84" height="84" rx="13" fill="${FILL[color]}" stroke="var(--ink)" stroke-width="3"/></g>`
   ).join('')).join('');
@@ -529,6 +575,11 @@ function renderBoard() {
     const t = gesture.target;
     marks += `<rect x="${cx(t) - 46}" y="${cy(t) - 46}" width="92" height="92" rx="15" fill="${FILL[order({ ...chains[gesture.k], lead: gesture.lead })[0]]}" fill-opacity=".65" stroke="var(--ink)" stroke-width="7"/>`;
   }
+  if (tangram && !gesture && chains.every(complete)) {
+    grid().forEach((c, i) => {
+      if (c !== current.board[i]) marks += `<rect class="wrong" x="${cx(i) - 40}" y="${cy(i) - 40}" width="80" height="80" rx="12" fill="none" stroke="var(--ink)" stroke-width="8" stroke-dasharray="14 9"/>`;
+    });
+  }
   $('marks').innerHTML = marks;
 }
 
@@ -563,31 +614,37 @@ const PROGRESS = 'corello-resolvidas';
 let done = new Set();
 try { done = new Set(JSON.parse(localStorage.getItem(PROGRESS)) || []); } catch (e) {}
 const keyOf = lv => `${lv.board}|${lv.chains.map(c => c.join(',')).join(';')}`;
-const isDone = lv => done.has(keyOf(lv));
+const doneKey = (lv, t = tangram) => (t ? 'tangram:' : '') + keyOf(lv);
+const isDone = (lv, t = tangram) => done.has(doneKey(lv, t));
 
 function markDone(lv) {
   if (isDone(lv)) return;
-  done.add(keyOf(lv));
+  done.add(doneKey(lv));
   try { localStorage.setItem(PROGRESS, JSON.stringify([...done])); } catch (e) {}
 }
 
 // Primeira fase não resolvida a partir de `from`, dando a volta; -1 se não sobrou nenhuma.
-function nextOpen(from = 0) {
+function nextOpen(from = 0, t = tangram) {
   const all = allLevels();
   for (let n = 0; n < all.length; n++) {
     const i = (from + n) % all.length;
-    if (!isDone(all[i])) return i;
+    if (!isDone(all[i], t)) return i;
   }
   return -1;
 }
 
 function renderMenus() {
-  const next = nextOpen();
+  const ilhas = nextOpen(0, false), tang = nextOpen(0, true), snake = nextSnake();
+  const where = i => i < 0 ? 'tudo resolvido' : `fase ${levelName(i)}`;
+  $('go-ilhas').innerHTML = `Ilhas<small>${where(ilhas)}</small>`;
+  $('go-tangram').innerHTML = `Tangram<small>${where(tang)}</small>`;
+  $('go-snake').innerHTML = `Cobrinhas<small>${snake < 0 ? 'tudo resolvido' : `fase ${snake + 1}`}</small>`;
+  // Próxima fase continua o último modo com fases que foi jogado.
+  const next = lastMode === 'cobrinhas' ? snake : lastMode === 'tangram' ? tang : ilhas;
+  const label = lastMode === 'cobrinhas' ? `fase ${snake + 1}` : where(next);
   $('go-next').innerHTML = next < 0
-    ? 'Tudo resolvido!<small>jogar de novo</small>'
-    : `Próxima fase<small>ilhas · fase ${levelName(next)}</small>`;
-  const snake = nextSnake();
-  $('go-snake').innerHTML = `Cobrinhas<small>novo modo · ${snake < 0 ? 'tudo resolvido' : `fase ${snake + 1}`}</small>`;
+    ? `Tudo resolvido!<small>${lastMode} · escolher fase</small>`
+    : `Próxima fase<small>${lastMode} · ${label}</small>`;
 
   const all = allLevels().map((lv, i) => ({ lv, i }));
   const groups = [
@@ -601,6 +658,11 @@ function renderMenus() {
       return `<button data-level="${i}" class="${ok ? 'done' : ''}"
         aria-label="Fase ${levelName(i)}${ok ? ', resolvida' : ''}">${levelName(i)}${ok ? '<small>✓</small>' : ''}</button>`;
     }).join('')}</div>`).join('')
+    + `<h3>Tangram</h3><div class="tiles">${allLevels().map((lv, i) => {
+      const ok = isDone(lv, true);
+      return `<button data-tangram="${i}" class="${ok ? 'done' : ''}"
+        aria-label="Tangram ${levelName(i)}${ok ? ', resolvida' : ''}">${levelName(i)}${ok ? '<small>✓</small>' : ''}</button>`;
+    }).join('')}</div>`
     + `<h3>Cobrinhas</h3><div class="tiles">${SNAKE_LEVELS.map((_, i) => {
       const ok = done.has(sKey(i));
       return `<button data-cobra="${i}" class="${ok ? 'done' : ''}"
@@ -636,10 +698,17 @@ function render() {
   const won = !gesture && solved();
   if (won && !testing) markDone(current);
   $('back').textContent = testing ? '‹ Editor' : '‹ Menu';
-  $('title').textContent = testing ? 'Testando' : `Fase ${levelName(level)}`;
+  $('title').textContent = testing ? 'Testando' : `${tangram ? 'Tangram' : 'Fase'} ${levelName(level)}`;
 
-  const wanted = Object.keys(NAMES).filter(c => goal[c]);
-  if (!$('goal').children.length) $('goal').innerHTML = wanted.map(c => chip(c, '', '', '')).join('');
+  const wanted = tangram ? [] : Object.keys(NAMES).filter(c => goal[c]);
+  if (tangram) {
+    if (!$('goal').children.length) $('goal').innerHTML = '<div class="chip"><span></span></div>';
+    const right = rightCells(), all = N * N;
+    const el = $('goal').firstElementChild;
+    el.className = `chip ${right === all ? 'ok' : ''}`;
+    el.setAttribute('aria-label', `${right} de ${all} casas certas`);
+    el.querySelector('span').innerHTML = `${right}/${all}<small>casas certas</small>`;
+  } else if (!$('goal').children.length) $('goal').innerHTML = wanted.map(c => chip(c, '', '', '')).join('');
   wanted.forEach((c, i) => {
     const el = $('goal').children[i];
     const have = now[c] || 0;
@@ -653,9 +722,11 @@ function render() {
 
   renderTray();
 
-  let text = 'Pegue uma corrente por uma das pontas e arraste até o grid.';
-  if (won) text = 'Todas as correntes no grid e as ilhas certas.';
-  else if (chains.every(complete)) text = 'Grid cheio, mas as ilhas não batem. Toque numa corrente para tirar.';
+  let text = tangram ? 'Monte o desenho clarinho com as correntes. Pegue uma pela ponta e arraste até o grid.'
+    : 'Pegue uma corrente por uma das pontas e arraste até o grid.';
+  if (won) text = tangram ? 'Desenho montado!' : 'Todas as correntes no grid e as ilhas certas.';
+  else if (chains.every(complete)) text = tangram ? 'Grid cheio, mas as casas piscando não batem. Toque numa corrente para tirar.'
+    : 'Grid cheio, mas as ilhas não batem. Toque numa corrente para tirar.';
   else if (chains.some(ch => ch.body.length && !complete(ch))) text = 'Puxe a ponta redonda. As pedrinhas entram na ordem em que estão.';
   else if (chains.some(complete)) text = 'Puxe uma ponta para mover. Toque na corrente para tirar.';
   $('status').textContent = text;
@@ -1038,28 +1109,42 @@ editEl.addEventListener('pointercancel', endStroke);
 const draftLevel = () => ({ board: draft.board.join(''), chains: draft.chains.map(c => [...c]) });
 
 function show(screen) {
-  for (const id of ['home', 'select', 'play', 'snake', 'edit']) $(id).hidden = screen !== id;
+  for (const id of ['home', 'select', 'play', 'snake', 'tetrello', 'edit']) $(id).hidden = screen !== id;
   notice = '';
   armed = '';
-  if (screen === 'edit') renderEditor();
+  if (screen !== 'tetrello') pauseTetrello();
+  if (screen === 'tetrello') enterTetrello();
+  else if (screen === 'edit') renderEditor();
   else if (screen === 'play') { N = sizeOf(current.board); fitTray(); }
   else if (screen === 'snake') { N = 7; fitSnakes(); }
   else renderMenus();
 }
 
 // Voltar para a fase que ficou pela metade não apaga o que já estava no grid.
-function openLevel(i) {
+let lastMode = 'ilhas';
+try { lastMode = localStorage.getItem('corello-modo') || 'ilhas'; } catch (e) {}
+function remember(mode) {
+  lastMode = mode;
+  try { localStorage.setItem('corello-modo', mode); } catch (e) {}
+}
+
+function openLevel(i, t = tangram) {
   N = sizeOf(current.board); // outra tela pode ter mudado o tamanho
-  const halfway = !testing && i === level && current === allLevels()[i] && !solved();
+  const halfway = !testing && t === tangram && i === level && current === allLevels()[i] && !solved();
+  tangram = t;
+  remember(t ? 'tangram' : 'ilhas');
   if (!halfway) play(i);
   show('play');
 }
+// Sem fase aberta no modo, vai escolher uma.
+const openNext = (next, open) => next < 0 ? show('select') : open(next);
 
 $('go-next').addEventListener('click', () => {
-  const next = nextOpen();
-  if (next < 0) show('select');
-  else openLevel(next);
+  if (lastMode === 'cobrinhas') openNext(nextSnake(), openSnake);
+  else openNext(nextOpen(0, lastMode === 'tangram'), i => openLevel(i, lastMode === 'tangram'));
 });
+$('go-ilhas').addEventListener('click', () => openNext(nextOpen(0, false), i => openLevel(i, false)));
+$('go-tangram').addEventListener('click', () => openNext(nextOpen(0, true), i => openLevel(i, true)));
 $('go-select').addEventListener('click', () => show('select'));
 $('go-edit').addEventListener('click', () => show('edit'));
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => show('home')));
@@ -1069,7 +1154,8 @@ $('picker').addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
   if (button.dataset.cobra !== undefined) openSnake(Number(button.dataset.cobra));
-  else openLevel(Number(button.dataset.level));
+  else if (button.dataset.tangram !== undefined) openLevel(Number(button.dataset.tangram), true);
+  else openLevel(Number(button.dataset.level), false);
 });
 $('tools').addEventListener('click', event => {
   const button = event.target.closest('[data-tool]');
@@ -1080,6 +1166,7 @@ $('tools').addEventListener('click', event => {
 });
 $('test').addEventListener('click', () => {
   testing = true;
+  tangram = false;
   load(draftLevel());
   show('play');
 });
@@ -1376,6 +1463,7 @@ function loadSnake(i) {
 
 // Voltar para a fase pela metade não apaga o que já estava no grid.
 function openSnake(i) {
+  remember('cobrinhas');
   if (i !== sLevel || sWon()) loadSnake(i);
   show('snake');
 }
@@ -1613,6 +1701,366 @@ $('go-snake').addEventListener('click', () => openSnake(Math.max(nextSnake(), 0)
 $('s-clear').addEventListener('click', () => loadSnake(sLevel));
 $('s-next').addEventListener('click', () => openSnake(nextSnake(sLevel + 1)));
 $('s-menu').addEventListener('click', () => show('home'));
+
+/* ───────────── Modo Tetrello ───────────── */
+
+const TW = 10, TH = 20;         // largura e altura do poço, como no Tetris
+const TOP = 5, ROWS = TH + TOP; // TOP linhas escondidas acima, por onde a corrente entra
+const T_COLORS = ['V', 'A', 'L'];
+const T_LEN = 5;                // boxes por corrente
+const FALL = 700, RUSH = 45;    // ms por casa: caindo e depois de solta
+const NEXT_AFTER = 3000;        // com uma corrente na mão, a próxima entra depois disso
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const tBoard = $('t-board');
+// well = boxes já fixos ({c, id, k}); active = correntes ainda no ar.
+let well = null, active = [], nextSeq = [], tScore = 0, tOver = false, tStarted = false, tPaused = true;
+let clearing = false, holdClock = NEXT_AFTER, spawnWait = 0, tg = null, tLast = 0, tId = 0, tLoop = null, tGame = 0;
+const tEls = new Map();
+
+const tRow = i => Math.floor(i / TW), tCol = i => i % TW;
+const tx = i => tCol(i) * 100 + 50, ty = i => (tRow(i) - TOP) * 100 + 50;
+const tNear = i => [i - TW, i + TW, tCol(i) ? i - 1 : -1, tCol(i) < TW - 1 ? i + 1 : -1].filter(j => j >= 0 && j < TW * ROWS);
+const activeAt = (cell, except) => active.some(p => p !== except && p.body.includes(cell));
+
+function randomSeq() {
+  const any = list => list[Math.floor(Math.random() * list.length)];
+  const seq = [any(T_COLORS)];
+  while (seq.length < T_LEN) {
+    const last = seq[seq.length - 1];
+    seq.push(Math.random() < .6 ? last : any(T_COLORS.filter(c => c !== last)));
+  }
+  return seq;
+}
+
+function newTetrello() {
+  tGame++;
+  well = Array(TW * ROWS).fill(null);
+  active = [];
+  nextSeq = randomSeq();
+  tScore = 0;
+  tOver = false;
+  clearing = false;
+  spawnWait = 300;
+  tg = null;
+  tEls.clear();
+  tBoard.setAttribute('viewBox', `0 0 ${TW * 100} ${TH * 100}`);
+  tBoard.setAttribute('aria-label', `Poço ${TW} por ${TH}`);
+  tBoard.innerHTML = Array.from({ length: TW * TH }, (_, i) =>
+    `<rect x="${(i % TW) * 100 + 8}" y="${Math.floor(i / TW) * 100 + 8}" width="84" height="84" rx="13" fill="none" stroke="var(--rule)" stroke-width="3" stroke-dasharray="9 7"/>`
+  ).join('') + '<g id="t-joins"></g><g id="t-boxes"></g><g id="t-links"></g>';
+}
+
+// A corrente entra em pé numa coluna sorteada, de preferência numa com bastante espaço.
+// Devolve false se ainda não deu (outra corrente no caminho) ou se o jogo acabou.
+function spawn() {
+  const cols = [...Array(TW).keys()];
+  const emptyDownTo = (c, row) => Array.from({ length: row + 1 }, (_, r) => r).every(r => !well[r * TW + c]);
+  let bottom = TOP + 1;
+  let options = cols.filter(c => emptyDownTo(c, TOP + 4));
+  if (!options.length) options = cols.filter(c => emptyDownTo(c, bottom));
+  if (!options.length) { bottom = TOP; options = cols.filter(c => emptyDownTo(c, bottom)); }
+  if (!options.length) { gameOver(); return false; }
+  const open = options.filter(c => !active.some(p => p.body.some(i => tCol(i) === c && tRow(i) <= bottom)));
+  if (!open.length) return false;
+  const c = open[Math.floor(Math.random() * open.length)];
+  active.push({ id: ++tId, seq: nextSeq, body: nextSeq.map((_, k) => (bottom - T_LEN + 1 + k) * TW + c), state: 'falling', wait: 0 });
+  nextSeq = randomSeq();
+  return true;
+}
+
+// Desce a corrente inteira uma casa, sem mudar o formato; apoiou, fixou.
+function down(p) {
+  const below = p.body.map(i => i + TW);
+  if (below.some(i => i >= TW * ROWS || well[i])) {
+    p.body.forEach((cell, k) => well[cell] = { c: p.seq[k], id: p.id, k });
+    active = active.filter(q => q !== p);
+    spawnWait = 450;
+    if (!clearing) resolve(tGame);
+  } else if (!below.some(i => activeAt(i, p))) {
+    p.body = below;
+  }
+}
+
+// Ilhas de uma cor só que vão da parede esquerda à direita.
+function bridges() {
+  const seen = new Set(), gone = [];
+  well.forEach((box, start) => {
+    if (!box || seen.has(start)) return;
+    const island = [start];
+    seen.add(start);
+    for (let n = 0; n < island.length; n++) {
+      for (const j of tNear(island[n])) {
+        if (!seen.has(j) && well[j] && well[j].c === box.c) { seen.add(j); island.push(j); }
+      }
+    }
+    if (island.some(i => tCol(i) === 0) && island.some(i => tCol(i) === TW - 1)) gone.push(...island);
+  });
+  return gone;
+}
+
+// Só cai o que estava em cima do que sumiu; cada box desce até apoiar.
+function settleAbove(gone) {
+  for (let c = 0; c < TW; c++) {
+    const rows = gone.filter(i => tCol(i) === c).map(tRow);
+    if (!rows.length) continue;
+    for (let r = Math.max(...rows) - 1; r >= 0; r--) {
+      let i = r * TW + c;
+      if (!well[i]) continue;
+      while (i + TW < TW * ROWS && !well[i + TW] && !activeAt(i + TW)) {
+        well[i + TW] = well[i];
+        well[i] = null;
+        i += TW;
+      }
+    }
+  }
+}
+
+// Some as pontes, derruba o que ficou no ar e repete enquanto fechar outra.
+function resolve(game) {
+  if (game !== tGame) return;
+  const gone = bridges();
+  if (!gone.length) {
+    clearing = false;
+    // Como no Tetris: sobrou box acima da boca do poço, acabou.
+    if (well.some((box, i) => box && tRow(i) < TOP)) gameOver();
+    renderTetrello();
+    return;
+  }
+  clearing = true;
+  renderTetrello();
+  gone.forEach(i => tEls.get(`box:${well[i].id}:${well[i].k}`)?.classList.add('going'));
+  setTimeout(() => {
+    if (game !== tGame) return;
+    tScore += gone.length;
+    gone.forEach(i => well[i] = null);
+    settleAbove(gone);
+    renderTetrello();
+    setTimeout(() => resolve(game), 220);
+  }, 440);
+}
+
+function gameOver() {
+  tOver = true;
+  tg = null;
+  renderTetrello();
+}
+
+function tick() {
+  const now = performance.now(), dt = Math.min(now - tLast, 100);
+  tLast = now;
+  if (tPaused || tOver || clearing) return;
+  if (!active.length) {
+    spawnWait -= dt;
+    if (spawnWait <= 0) spawn();
+  } else if (tg) {
+    holdClock -= dt;
+    if (holdClock <= 0 && spawn()) holdClock = NEXT_AFTER;
+  }
+  // As de baixo andam primeiro.
+  [...active].sort((a, b) => Math.max(...b.body) - Math.max(...a.body)).forEach(p => {
+    if (p.state === 'held') return;
+    const step = p.state === 'dropping' ? RUSH : FALL;
+    p.wait += dt;
+    while (p.wait >= step && active.includes(p) && !clearing && !tOver) {
+      p.wait -= step;
+      down(p);
+    }
+  });
+  renderTetrello();
+}
+
+// Cada box, faixa e elo é um elemento que só muda de lugar, para deslizar.
+function tPiece(layer, key, x, y, angle, inner, seen) {
+  let el = tEls.get(key);
+  if (!el) {
+    el = document.createElementNS(SVG_NS, 'g');
+    el.setAttribute('class', 'piece');
+    el.innerHTML = inner();
+    el.style.transform = place(x, y, angle, 1);
+    $(layer).append(el);
+    tEls.set(key, el);
+  } else {
+    el.style.transform = place(x, y, angle, 1);
+  }
+  seen.add(key);
+  return el;
+}
+
+function renderTetrello() {
+  const boxes = new Map(); // "id:k" -> box
+  well.forEach((box, cell) => box && boxes.set(`${box.id}:${box.k}`, { ...box, cell }));
+  active.forEach(p => p.body.forEach((cell, k) =>
+    boxes.set(`${p.id}:${k}`, { c: p.seq[k], id: p.id, k, cell, live: p })));
+
+  const seen = new Set();
+  boxes.forEach((box, key) => {
+    const el = tPiece('t-boxes', `box:${key}`, tx(box.cell), ty(box.cell), 0, () =>
+      `<rect x="-42" y="-42" width="84" height="84" rx="13" fill="${FILL[box.c]}" stroke="var(--ink)"/><circle r="19" fill="var(--sheet)"/>`, seen);
+    // Pontas com bolinha = dá para pegar; contorno grosso = está na mão.
+    el.firstElementChild.setAttribute('stroke-width', box.live && box.live.state === 'held' ? 9 : 3);
+    el.lastElementChild.style.display = box.live && box.live.state !== 'dropping' && (box.k === 0 || box.k === T_LEN - 1) ? '' : 'none';
+    const next = boxes.get(`${box.id}:${box.k + 1}`);
+    if (!next || !tNear(box.cell).includes(next.cell)) return;
+    const x = (tx(box.cell) + tx(next.cell)) / 2, y = (ty(box.cell) + ty(next.cell)) / 2;
+    const angle = tRow(box.cell) === tRow(next.cell) ? 0 : 90;
+    tPiece('t-joins', `join:${key}`, x, y, angle, () => join(0, 0, false, FILL[box.c]), seen);
+    tPiece('t-links', `link:${key}`, x, y, angle, () => elo(-16, 0, 16, 0, 8), seen);
+  });
+  tEls.forEach((el, key) => { if (!seen.has(key)) { el.remove(); tEls.delete(key); } });
+
+  const preview = nextSeq.map((c, s) =>
+    `${s ? `<rect x="${s * 24 - 5}" y="5" width="8" height="12" fill="${FILL[nextSeq[s - 1]]}"/>` : ''}<rect x="${s * 24 + 1}" y="1" width="20" height="20" rx="4" fill="${FILL[c]}" stroke="var(--ink)" stroke-width="1.5"/>`).join('');
+  if ($('t-next').dataset.drawn !== preview) {
+    $('t-next').dataset.drawn = preview;
+    $('t-next').innerHTML = `<svg width="${T_LEN * 24 - 2}" height="22" role="img" aria-label="Próxima corrente: ${nextSeq.map(c => NAMES[c]).join(', ')}">${preview}</svg>`;
+  }
+  $('t-clock').textContent = `${Math.max(1, Math.ceil((tg ? holdClock : NEXT_AFTER) / 1000))}s`;
+  $('t-score').textContent = `Sumiram ${tScore}`;
+
+  const state = tOver ? 'over' : tPaused ? (tStarted ? 'paused' : 'new') : '';
+  $('t-over').hidden = !state;
+  if (state && $('t-over').dataset.state !== state + tScore) {
+    $('t-over').dataset.state = state + tScore;
+    $('t-over').innerHTML = `<div>${
+      state === 'over' ? `<strong>Fim de jogo</strong><span>Sumiram ${tScore} boxes.</span><button class="primary" data-t="again">Jogar de novo</button>`
+      : state === 'paused' ? '<strong>Pausado</strong><button class="primary" data-t="go">Continuar</button><button data-t="again">Recomeçar</button>'
+      : '<span>Pegue a corrente no ar, arrume e solte.<br>Ligue a parede esquerda à direita com <b>uma cor só</b> para a ilha sumir.</span><button class="primary" data-t="go">Começar</button>'
+    }</div>`;
+  }
+}
+
+function fitTetrello() {
+  const area = $('t-area');
+  if (!area.clientHeight) return;
+  const cell = Math.floor(Math.min((area.clientWidth - 4) / TW, (area.clientHeight - 4) / TH));
+  tBoard.style.width = `${cell * TW + 4}px`;
+  tBoard.style.height = `${cell * TH + 4}px`;
+}
+window.addEventListener('resize', fitTetrello);
+
+function pauseTetrello() {
+  if (tg) { tg.piece.state = 'falling'; tg = null; }
+  tPaused = true;
+  clearInterval(tLoop);
+  tLoop = null;
+}
+
+function resumeTetrello() {
+  tStarted = true;
+  tPaused = false;
+  tLast = performance.now();
+  if (!tLoop) tLoop = setInterval(tick, 40);
+  renderTetrello();
+}
+
+// Entrar na tela não começa a queda: espera o toque em Começar ou Continuar.
+function enterTetrello() {
+  if (!well) newTetrello();
+  fitTetrello();
+  renderTetrello();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && !tPaused) { pauseTetrello(); renderTetrello(); }
+});
+
+$('t-over').addEventListener('click', event => {
+  const button = event.target.closest('[data-t]');
+  if (!button) return;
+  if (button.dataset.t === 'again') newTetrello();
+  resumeTetrello();
+});
+
+function tPoint(event) {
+  const box = tBoard.getBoundingClientRect(), size = tBoard.clientWidth / TW;
+  return {
+    x: (event.clientX - box.left - tBoard.clientLeft) / size,
+    y: (event.clientY - box.top - tBoard.clientTop) / size + TOP,
+  };
+}
+
+// Anda a ponta puxada uma casa; o resto da corrente vem atrás.
+function tPull(cell) {
+  const { piece, tail, history } = tg;
+  const { body } = piece;
+  const tip = list => list[tail ? list.length - 1 : 0];
+  if (cell === tip(body)) return false;
+  const before = history[history.length - 1];
+  if (before && cell === tip(before) && before.every(i => !well[i] && !activeAt(i, piece))) {
+    piece.body = history.pop();
+    return true;
+  }
+  if (!tNear(tip(body)).includes(cell) || tRow(cell) < TOP || well[cell] || activeAt(cell, piece)) return false;
+  if (body.includes(cell) && cell !== body[tail ? 0 : body.length - 1]) return false;
+  history.push([...body]);
+  piece.body = tail ? [...body.slice(1), cell] : [cell, ...body.slice(0, -1)];
+  return true;
+}
+
+function tFollow(q) {
+  const x = Math.min(Math.max(q.x, .5), TW - .5);
+  const y = Math.min(Math.max(q.y, TOP + .5), ROWS - .5);
+  let changed = false;
+  for (let i = 0; i < ROWS * 2; i++) {
+    const end = tg.piece.body[tg.tail ? T_LEN - 1 : 0];
+    const dx = x - tCol(end) - .5, dy = y - tRow(end) - .5;
+    const moves = [
+      { far: Math.abs(dx), cell: end + Math.sign(dx) },
+      { far: Math.abs(dy), cell: end + Math.sign(dy) * TW },
+    ].filter(m => m.far > REACH).sort((a, b) => b.far - a.far);
+    if (!moves.some(m => tPull(m.cell))) break;
+    changed = true;
+  }
+  return changed;
+}
+
+// Pega a corrente pelo box tocado; quem se move é a ponta mais perto dele.
+tBoard.addEventListener('pointerdown', event => {
+  if (tg || tOver || tPaused) return;
+  const p = tPoint(event);
+  // As casas são pequenas: a folga para pegar tem pelo menos uns 36 px.
+  let best = Math.max(GRAB, 36 / (tBoard.clientWidth / TW)), found = null;
+  active.filter(q => q.state === 'falling').forEach(piece => piece.body.forEach((cell, k) => {
+    if (tRow(cell) < TOP) return;
+    const d = Math.hypot(p.x - tCol(cell) - .5, p.y - tRow(cell) - .5);
+    if (d < best) { best = d; found = { piece, k }; }
+  }));
+  if (!found) return;
+  const { piece, k } = found;
+  let tail = k >= Math.floor(T_LEN / 2);
+  if (tRow(piece.body[tail ? T_LEN - 1 : 0]) < TOP) tail = !tail;
+  const end = piece.body[tail ? T_LEN - 1 : 0];
+  piece.state = 'held';
+  holdClock = NEXT_AFTER;
+  // A ponta anda o mesmo tanto que o dedo, sem precisar ficar debaixo dele.
+  const offset = { x: tCol(end) + .5 - p.x, y: tRow(end) + .5 - p.y };
+  tg = { id: event.pointerId, piece, tail, history: [], offset, last: { x: p.x + offset.x, y: p.y + offset.y } };
+  try { mainEl.setPointerCapture(event.pointerId); } catch (e) {}
+  event.preventDefault();
+  renderTetrello();
+});
+
+window.addEventListener('pointermove', event => {
+  if (!tg || event.pointerId !== tg.id) return;
+  const p = tPoint(event);
+  const to = { x: p.x + tg.offset.x, y: p.y + tg.offset.y };
+  const from = tg.last;
+  tg.last = to;
+  if (walk(from, to, tFollow, q => q)) renderTetrello();
+});
+
+// Soltou, fixou: desce reto até apoiar.
+function endTetrello(event, cancelled) {
+  if (!tg || event.pointerId !== tg.id) return;
+  tg.piece.state = cancelled ? 'falling' : 'dropping';
+  tg.piece.wait = 0;
+  tg = null;
+  renderTetrello();
+}
+window.addEventListener('pointerup', e => endTetrello(e, false));
+window.addEventListener('pointercancel', e => endTetrello(e, true));
+
+$('go-tetrello').addEventListener('click', () => show('tetrello'));
 
 play(0);
 show('home');
